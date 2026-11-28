@@ -37,7 +37,12 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
   router.use('/players', createPlayerRoutes(services.playerService));
   router.use('/creators', createCreatorRoutes(services.creatorService));
   router.use('/venues', createVenueRoutes(services.venueService));
-  router.use('/moments', createMomentRoutes(services.momentService));
+  router.use(
+    '/moments',
+    createMomentRoutes(services.momentService, {
+      likeRateLimitMiddleware: middlewares.momentLikeRateLimit,
+    }),
+  );
   router.use(
     '/submissions',
     createSubmissionRoutes(services.submissionService, {

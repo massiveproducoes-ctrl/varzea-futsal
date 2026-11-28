@@ -1,4 +1,8 @@
 import {
+  MOMENT_CARD_SIZE_OPTIONS,
+  MOMENT_CONTENT_TYPE_OPTIONS,
+} from '../config.js';
+import {
   api,
   clearAdminToken,
   getAdminToken,
@@ -269,6 +273,88 @@ export async function renderAdminDashboardPage({ container, navigate }) {
         });
         payloadTextarea.value = JSON.stringify(sub.payload || {}, null, 2);
 
+        // Quick Bento format controls when reviewing a 'moment' submission
+        let momentFormatPanel = null;
+        if (sub.submission_type === 'moment') {
+          const initialPayload = sub.payload || {};
+          const syncMomentFieldToJson = (fieldKey, fieldValue) => {
+            try {
+              const current = JSON.parse(payloadTextarea.value || '{}');
+              current[fieldKey] = fieldValue;
+              payloadTextarea.value = JSON.stringify(current, null, 2);
+            } catch {
+              // Keep textarea as-is if user is mid-edit with invalid JSON
+            }
+          };
+
+          const contentTypeSelect = el(
+            'select',
+            {
+              className: 'select',
+              onChange: (e) => syncMomentFieldToJson('content_type', e.target.value),
+            },
+            MOMENT_CONTENT_TYPE_OPTIONS.map((opt) =>
+              el('option', {
+                value: opt.value,
+                selected: opt.value === (initialPayload.content_type || 'reel'),
+                text: opt.label,
+              }),
+            ),
+          );
+
+          const cardSizeSelect = el(
+            'select',
+            {
+              className: 'select mono',
+              onChange: (e) => syncMomentFieldToJson('card_size', e.target.value),
+            },
+            MOMENT_CARD_SIZE_OPTIONS.map((opt) =>
+              el('option', {
+                value: opt.value,
+                selected: opt.value === (initialPayload.card_size || '9:16'),
+                text: opt.label,
+              }),
+            ),
+          );
+
+          const isLiveCheckbox = el('input', {
+            type: 'checkbox',
+            onChange: (e) => syncMomentFieldToJson('is_live', e.target.checked),
+          });
+          isLiveCheckbox.checked = Boolean(initialPayload.is_live);
+
+          momentFormatPanel = el(
+            'div',
+            { className: 'card form-stack', style: 'padding:0.85rem;background-color:#09090B;gap:0.65rem;' },
+            [
+              el('span', {
+                className: 'field__label',
+                text: 'Formato no Mosaico Bento (detectado automaticamente — editável antes de aprovar)',
+              }),
+              el('div', { className: 'form-grid-2' }, [
+                el('label', { className: 'field' }, [
+                  el('span', { className: 'field__label', text: 'Tipo de conteúdo (content_type)' }),
+                  contentTypeSelect,
+                ]),
+                el('label', { className: 'field' }, [
+                  el('span', { className: 'field__label', text: 'Proporção do card (card_size)' }),
+                  cardSizeSelect,
+                ]),
+              ]),
+              el(
+                'label',
+                { style: 'display:flex;align-items:center;gap:0.45rem;font-size:0.82rem;cursor:pointer;' },
+                [
+                  isLiveCheckbox,
+                  el('span', {
+                    text: 'Ativar como transmissão LIVE condicional no mosaico (is_live)',
+                  }),
+                ],
+              ),
+            ],
+          );
+        }
+
         const notesInput = el('input', {
           type: 'text',
           className: 'input',
@@ -349,6 +435,8 @@ export async function renderAdminDashboardPage({ container, navigate }) {
                 ])
               : null,
           ]),
+
+          momentFormatPanel,
 
           el('label', { className: 'field' }, [
             el('span', { className: 'field__label', text: 'Payload JSON (editável para normalização antes de aprovar)' }),

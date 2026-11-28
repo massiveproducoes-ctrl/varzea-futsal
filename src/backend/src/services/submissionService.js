@@ -8,7 +8,7 @@ import { playerRepository as defaultPlayerRepository } from '../repositories/pla
 import { tournamentRepository as defaultTournamentRepository } from '../repositories/tournamentRepository.js';
 import { matchRepository as defaultMatchRepository } from '../repositories/matchRepository.js';
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
-import { resolveVideoEmbed } from './momentService.js';
+import { detectMomentFormat, resolveVideoEmbed } from './momentService.js';
 import { previewService as defaultPreviewService } from './previewService.js';
 
 const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
@@ -55,9 +55,19 @@ export function createSubmissionService({
 
     if (submissionType === 'moment' && cleanPayload.external_url) {
       const resolved = resolveVideoEmbed(cleanPayload.external_url);
+      const detected = detectMomentFormat(cleanPayload.external_url);
       cleanPayload.platform = cleanPayload.platform || resolved.platform;
       if (cleanPayload.embed_url === undefined) {
         cleanPayload.embed_url = resolved.embed_url;
+      }
+      if (!cleanPayload.content_type) {
+        cleanPayload.content_type = detected.content_type;
+      }
+      if (!cleanPayload.card_size) {
+        cleanPayload.card_size = detected.card_size;
+      }
+      if (cleanPayload.is_live === undefined) {
+        cleanPayload.is_live = false;
       }
     }
 
@@ -114,11 +124,29 @@ export function createSubmissionService({
         proofImagePath = uploaded.path;
       }
 
+      let normalizedSubmissionPayload = payload;
+      if (submission_type === 'moment' && payload && typeof payload === 'object') {
+        const detected = detectMomentFormat(payload.external_url);
+        // Public contributors never choose format/size/live — backend detects defaults automatically
+        const {
+          content_type: _ignoredType,
+          card_size: _ignoredSize,
+          is_live: _ignoredLive,
+          ...publicRest
+        } = payload;
+        normalizedSubmissionPayload = {
+          ...publicRest,
+          content_type: detected.content_type,
+          card_size: detected.card_size,
+          is_live: false,
+        };
+      }
+
       try {
         // RN01 & RN02: Always force pending status and community_submission origin
         const created = await submissionRepository.create({
           submission_type,
-          payload,
+          payload: normalizedSubmissionPayload,
           proof_url: normalizedProofUrl,
           proof_image_path: proofImagePath,
           data_origin: 'community_submission',
@@ -285,10 +313,13 @@ export function createSubmissionService({
       });
 
       // Trigger animated MP4/WebP preview generation in background (never blocks or fails approval)
+      const skipPreviewTypes = new Set(['live', 'photo', 'promo']);
       if (
         entityType === 'moment' &&
         published?.id &&
         published?.external_url &&
+        !published?.is_live &&
+        !skipPreviewTypes.has(published?.content_type) &&
         typeof previewService?.generateMomentPreview === 'function'
       ) {
         Promise.resolve()

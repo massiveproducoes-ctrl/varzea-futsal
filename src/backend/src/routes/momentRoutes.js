@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createRateLimitMiddleware } from '../middlewares/rateLimitMiddleware.js';
 import { momentService as defaultMomentService } from '../services/momentService.js';
 import {
   parseParams,
@@ -7,8 +8,19 @@ import {
 } from '../validators/commonValidators.js';
 import { listMomentsQuerySchema } from '../validators/momentValidators.js';
 
-export function createMomentRoutes(momentService = defaultMomentService) {
+export function createMomentRoutes(
+  momentService = defaultMomentService,
+  { likeRateLimitMiddleware = null } = {},
+) {
   const router = Router();
+  const resolvedLikeLimiter =
+    likeRateLimitMiddleware ||
+    createRateLimitMiddleware({
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 5,
+      keyGenerator: (req) =>
+        `${req.ip || req.socket?.remoteAddress || 'unknown'}:${req.params.id || 'moment'}`,
+    });
 
   router.get('/', async (req, res, next) => {
     try {
@@ -24,6 +36,16 @@ export function createMomentRoutes(momentService = defaultMomentService) {
     try {
       const { id } = parseParams(uuidParamSchema, req.params);
       const data = await momentService.getMomentById(id);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/like', resolvedLikeLimiter, async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const data = await momentService.likeMoment(id);
       res.status(200).json({ data });
     } catch (error) {
       next(error);

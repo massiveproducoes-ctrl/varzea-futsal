@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { MOMENT_CATEGORIES } from '../constants/domain.js';
+import {
+  MOMENT_CARD_SIZES,
+  MOMENT_CATEGORIES,
+  MOMENT_CONTENT_TYPES,
+} from '../constants/domain.js';
 import {
   httpUrlSchema,
   optionalStateCodeSchema,
@@ -78,6 +82,22 @@ export const createMomentSchema = z.object({
   match_id: optionalUuidSchema,
   player_id: optionalUuidSchema,
   state_code: optionalStateCodeSchema,
+  content_type: z
+    .enum(MOMENT_CONTENT_TYPES, {
+      errorMap: () => ({
+        message:
+          'Tipo de conteúdo inválido. Use reel, highlight, photo, carousel, live ou promo.',
+      }),
+    })
+    .optional(),
+  card_size: z
+    .enum(MOMENT_CARD_SIZES, {
+      errorMap: () => ({
+        message: 'Tamanho do card inválido. Use 9:16, 16:9, 1:1 ou 3:4.',
+      }),
+    })
+    .optional(),
+  is_live: z.boolean().optional(),
   is_featured: z.boolean().optional().default(false),
   is_available: z.boolean().optional().default(true),
 });

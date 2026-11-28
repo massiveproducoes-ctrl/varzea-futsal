@@ -79,6 +79,26 @@ export const MOMENT_PLATFORMS = Object.freeze([
   'other',
 ]);
 
+export const MOMENT_CONTENT_TYPES = Object.freeze([
+  'reel',
+  'highlight',
+  'photo',
+  'carousel',
+  'live',
+  'promo',
+]);
+
+export const MOMENT_CONTENT_TYPE_LABELS_PT_BR = Object.freeze({
+  reel: 'Reel / Short',
+  highlight: 'Highlight',
+  photo: 'Foto',
+  carousel: 'Carrossel',
+  live: 'Transmissão LIVE',
+  promo: 'Promo / Anúncio',
+});
+
+export const MOMENT_CARD_SIZES = Object.freeze(['9:16', '16:9', '1:1', '3:4']);
+
 export const CREATOR_ROLES = Object.freeze([
   'broadcaster',
   'media',

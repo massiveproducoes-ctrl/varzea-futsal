@@ -1,3 +1,7 @@
+import {
+  MOMENT_CARD_SIZE_OPTIONS,
+  MOMENT_CONTENT_TYPE_OPTIONS,
+} from '../config.js';
 import { api } from '../api/apiClient.js';
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { formatDateTime, getCategoryLabel } from '../utils/formatters.js';
@@ -79,11 +83,16 @@ export function createPublishedMomentRow(
     const creatorName = moment.creator?.name || moment.creator_name || 'Canal independente';
     const infoBlock = el('div', { className: 'admin-moment-info' }, [
       el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;' }, [
+        moment.is_live
+          ? el('span', { className: 'badge badge--live', text: 'LIVE ATIVA' })
+          : null,
         hasPreview
           ? el('span', { className: 'badge badge--success', text: 'Com prévia' })
           : el('span', { className: 'badge badge--warning', text: 'Sem prévia' }),
         el('span', { className: 'badge', text: getPlatformLabel(moment.platform) }),
         el('span', { className: 'badge', text: getCategoryLabel(moment.category) }),
+        el('span', { className: 'badge mono', text: `${moment.content_type || 'reel'} · ${moment.card_size || '9:16'}` }),
+        el('span', { className: 'badge mono', text: `♥ ${Number(moment.likes_count) || 0}` }),
         moment.is_featured
           ? el('span', { className: 'badge badge--champion', text: 'Destaque' })
           : null,
@@ -206,7 +215,91 @@ export function createPublishedMomentRow(
       },
     });
 
+    // 3b. Inline Bento layout controls (content_type, card_size, is_live)
+    const contentTypeSelect = el(
+      'select',
+      {
+        className: 'select',
+        style: 'min-height:32px;padding:0.25rem 0.5rem;font-size:0.75rem;width:auto;',
+        'aria-label': `Tipo de conteúdo de ${moment.title}`,
+      },
+      MOMENT_CONTENT_TYPE_OPTIONS.map((opt) =>
+        el('option', {
+          value: opt.value,
+          selected: opt.value === (moment.content_type || 'reel'),
+          text: opt.label,
+        }),
+      ),
+    );
+
+    const cardSizeSelect = el(
+      'select',
+      {
+        className: 'select mono',
+        style: 'min-height:32px;padding:0.25rem 0.5rem;font-size:0.75rem;width:auto;',
+        'aria-label': `Tamanho do card de ${moment.title}`,
+      },
+      MOMENT_CARD_SIZE_OPTIONS.map((opt) =>
+        el('option', {
+          value: opt.value,
+          selected: opt.value === (moment.card_size || '9:16'),
+          text: opt.label,
+        }),
+      ),
+    );
+
+    const isLiveToggle = el('input', { type: 'checkbox' });
+    isLiveToggle.checked = Boolean(moment.is_live);
+
+    const saveFormatBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--secondary btn--sm',
+      text: 'Salvar formato',
+      onClick: async () => {
+        saveFormatBtn.disabled = true;
+        saveFormatBtn.textContent = 'Salvando...';
+        try {
+          const { data } = await api.patch(
+            `/admin/moments/${moment.id}`,
+            {
+              content_type: contentTypeSelect.value,
+              card_size: cardSizeSelect.value,
+              is_live: isLiveToggle.checked,
+            },
+            { auth: true },
+          );
+          moment = { ...moment, ...(data || {}) };
+          showToast('Formato do card atualizado!', 'success');
+          render();
+          if (typeof onUpdated === 'function') onUpdated(moment);
+        } catch (err) {
+          saveFormatBtn.disabled = false;
+          saveFormatBtn.textContent = 'Salvar formato';
+          showToast(err.message || 'Erro ao atualizar formato.', 'error');
+        }
+      },
+    });
+
     const controlsBlock = el('div', { className: 'admin-moment-controls' }, [
+      el('div', { className: 'admin-moment-controls__row' }, [
+        el('label', { className: 'admin-moment-start-field' }, [
+          el('span', { className: 'field__label', text: 'Tipo' }),
+          contentTypeSelect,
+        ]),
+        el('label', { className: 'admin-moment-start-field' }, [
+          el('span', { className: 'field__label', text: 'Card Bento' }),
+          cardSizeSelect,
+        ]),
+        el(
+          'label',
+          {
+            style:
+              'display:inline-flex;align-items:center;gap:0.35rem;font-size:0.75rem;min-height:32px;cursor:pointer;',
+          },
+          [isLiveToggle, el('span', { text: 'LIVE ativa' })],
+        ),
+        saveFormatBtn,
+      ]),
       el('div', { className: 'admin-moment-controls__row' }, [
         el('label', { className: 'admin-moment-start-field' }, [
           el('span', { className: 'field__label', text: 'Início (seg)' }),

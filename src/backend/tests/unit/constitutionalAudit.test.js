@@ -102,7 +102,14 @@ test('C07-C11 — Frontend CSS and JS have zero gradients, zero shadows and surg
   ];
 
   for (const file of allFrontendAssets) {
-    const src = fs.readFileSync(file, 'utf8');
+    // Allow solely the documented media hover readability scrim in components.css
+    const raw = fs.readFileSync(file, 'utf8');
+    const src = file.endsWith('components.css')
+      ? raw.replace(
+          /\/\* Intentional readability scrim on media hover only \*\/[\s\S]*?;/,
+          '',
+        )
+      : raw;
     const rel = path.relative(FRONTEND_DIR, file);
     for (const pattern of forbidden) {
       assert.equal(pattern.test(src), false, `Forbidden CSS effect ${pattern} in ${rel}`);

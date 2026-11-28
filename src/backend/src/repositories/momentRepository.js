@@ -121,6 +121,54 @@ export function createMomentRepository(getClient = getSupabaseAdminClient) {
       return data || null;
     },
 
+    async incrementLikes(id) {
+      const client = getClient();
+
+      if (typeof client.rpc === 'function') {
+        const { data, error } = await client.rpc('increment_moment_likes', {
+          p_moment_id: id,
+        });
+
+        if (!error) {
+          const row = Array.isArray(data) ? data[0] : data;
+          return row || null;
+        }
+
+        // Fall back gracefully if the SQL RPC function has not been applied yet
+        if (error.code !== 'PGRST202' && error.code !== '42883') {
+          throw mapSupabaseError(error, 'Erro ao registrar curtida no vídeo.');
+        }
+      }
+
+      const { data: existing, error: fetchError } = await client
+        .from('moments')
+        .select('id, likes_count')
+        .eq('id', id)
+        .eq('is_available', true)
+        .maybeSingle();
+
+      if (fetchError) {
+        throw mapSupabaseError(fetchError, 'Erro ao buscar vídeo para curtir.');
+      }
+      if (!existing) {
+        return null;
+      }
+
+      const nextLikes = (Number(existing.likes_count) || 0) + 1;
+      const { data: updated, error: updateError } = await client
+        .from('moments')
+        .update({ likes_count: nextLikes })
+        .eq('id', id)
+        .select('id, likes_count')
+        .maybeSingle();
+
+      if (updateError) {
+        throw mapSupabaseError(updateError, 'Erro ao registrar curtida no vídeo.');
+      }
+
+      return updated || null;
+    },
+
     async remove(id) {
       const client = getClient();
       const { data, error } = await client

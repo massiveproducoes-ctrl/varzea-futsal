@@ -1,6 +1,8 @@
 import {
   BRAZILIAN_STATE_CODES,
+  MOMENT_CARD_SIZE_OPTIONS,
   MOMENT_CATEGORY_OPTIONS,
+  MOMENT_CONTENT_TYPE_OPTIONS,
 } from '../config.js';
 import { api } from '../api/apiClient.js';
 import { clearNode, el } from '../utils/dom.js';
@@ -667,6 +669,8 @@ export async function mountAdminEditorialPanel(
     isFeaturedInput.checked = Boolean(rec?.is_featured);
     const isAvailableInput = el('input', { type: 'checkbox', name: 'is_available' });
     isAvailableInput.checked = rec ? Boolean(rec.is_available) : true;
+    const isLiveInput = el('input', { type: 'checkbox', name: 'is_live' });
+    isLiveInput.checked = Boolean(rec?.is_live);
 
     const form = el(
       'form',
@@ -679,6 +683,9 @@ export async function mountAdminEditorialPanel(
           const payload = {
             title: String(fd.get('title') || '').trim(),
             category: String(fd.get('category') || 'goals'),
+            content_type: String(fd.get('content_type') || 'reel'),
+            card_size: String(fd.get('card_size') || '9:16'),
+            is_live: isLiveInput.checked,
             external_url: String(fd.get('external_url') || '').trim(),
             thumbnail_url: emptyToNull(thumbInput.value),
             duration_seconds: toOptionalInt(fd.get('duration_seconds')),
@@ -709,6 +716,8 @@ export async function mountAdminEditorialPanel(
         el('div', { className: 'form-grid-2' }, [
           field('Título curto *', el('input', { type: 'text', name: 'title', className: 'input', required: true, value: rec?.title || '' })),
           field('Categoria *', makeSelect('category', categories, rec?.category || 'goals', { required: true })),
+          field('Tipo no Mosaico (content_type)', makeSelect('content_type', MOMENT_CONTENT_TYPE_OPTIONS, rec?.content_type || 'reel')),
+          field('Proporção no Bento (card_size)', makeSelect('card_size', MOMENT_CARD_SIZE_OPTIONS, rec?.card_size || '9:16', { mono: true })),
           field('Link externo público *', el('input', { type: 'url', name: 'external_url', className: 'input', required: true, value: rec?.external_url || '' })),
           field('Duração (segundos)', el('input', { type: 'number', min: '1', name: 'duration_seconds', className: 'input mono', value: rec?.duration_seconds ?? '' })),
           field('Criador / Canal autor', makeSelect('creator_id', creatorOptions(catalogs.creators, 'Nenhum / Independente'), rec?.creator_id || '')),
@@ -719,6 +728,10 @@ export async function mountAdminEditorialPanel(
         field('URL da capa vertical 9:16 (opcional)', thumbInput),
         createMediaUploadRow('moments', thumbInput),
         el('div', { style: 'display:flex;gap:1.25rem;flex-wrap:wrap;' }, [
+          el('label', { style: 'display:flex;align-items:center;gap:0.4rem;font-size:0.875rem;' }, [
+            isLiveInput,
+            el('span', { text: 'LIVE ativa no mosaico (abre link externo direto)' }),
+          ]),
           el('label', { style: 'display:flex;align-items:center;gap:0.4rem;font-size:0.875rem;' }, [
             isFeaturedInput,
             el('span', { text: 'Destaque editorial na Home' }),

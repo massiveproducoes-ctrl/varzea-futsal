@@ -62,6 +62,9 @@ export function sortMatchesForHome(matches) {
 
 export function sortMomentsForHome(moments) {
   return [...moments].sort((a, b) => {
+    if (Boolean(a.is_live) !== Boolean(b.is_live)) {
+      return a.is_live ? -1 : 1;
+    }
     if (Boolean(a.is_featured) !== Boolean(b.is_featured)) {
       return a.is_featured ? -1 : 1;
     }

@@ -68,11 +68,69 @@ export function resolveVideoEmbed(externalUrl) {
   return { platform: 'other', embed_url: null };
 }
 
+export function detectMomentFormat(externalUrl) {
+  if (typeof externalUrl !== 'string' || !externalUrl.trim()) {
+    return { content_type: 'reel', card_size: '9:16' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(externalUrl.trim());
+  } catch {
+    return { content_type: 'reel', card_size: '9:16' };
+  }
+
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  const pathname = parsed.pathname.toLowerCase();
+
+  if (
+    host === 'twitch.tv' ||
+    host === 'kick.com' ||
+    ((host === 'youtube.com' || host === 'm.youtube.com') && pathname.startsWith('/live/'))
+  ) {
+    return { content_type: 'live', card_size: '16:9' };
+  }
+
+  if (
+    (host === 'youtube.com' || host === 'm.youtube.com') &&
+    pathname.startsWith('/shorts/')
+  ) {
+    return { content_type: 'reel', card_size: '9:16' };
+  }
+
+  if (
+    host === 'youtu.be' ||
+    ((host === 'youtube.com' || host === 'm.youtube.com') && pathname === '/watch')
+  ) {
+    return { content_type: 'highlight', card_size: '16:9' };
+  }
+
+  if (host === 'tiktok.com' || host === 'm.tiktok.com') {
+    return { content_type: 'reel', card_size: '9:16' };
+  }
+
+  if (host === 'instagram.com' || host === 'm.instagram.com') {
+    if (pathname.startsWith('/reel/') || pathname.startsWith('/reels/')) {
+      return { content_type: 'reel', card_size: '9:16' };
+    }
+    if (pathname.startsWith('/p/')) {
+      return { content_type: 'photo', card_size: '1:1' };
+    }
+  }
+
+  if (/\.(png|jpe?g|webp|gif)$/i.test(pathname)) {
+    return { content_type: 'photo', card_size: '3:4' };
+  }
+
+  return { content_type: 'reel', card_size: '9:16' };
+}
+
 export function createMomentService({
   momentRepository = defaultMomentRepository,
 } = {}) {
   return {
     resolveVideoEmbed,
+    detectMomentFormat,
 
     async listMoments({
       category = 'all',
@@ -158,12 +216,32 @@ export function createMomentService({
       };
     },
 
+    async likeMoment(id) {
+      const updated = await momentRepository.incrementLikes(id);
+      if (!updated) {
+        throw AppError.notFound('Vídeo não encontrado.');
+      }
+      return {
+        id: updated.id,
+        likes_count: Number(updated.likes_count) || 0,
+      };
+    },
+
     async createMoment(payload) {
       const resolved = resolveVideoEmbed(payload.external_url);
+      const detected = detectMomentFormat(payload.external_url);
+      const contentType = payload.content_type || detected.content_type;
+      const cardSize = payload.card_size || detected.card_size;
+      const isLive =
+        payload.is_live !== undefined ? Boolean(payload.is_live) : contentType === 'live';
+
       return momentRepository.create({
         ...payload,
         platform: resolved.platform,
         embed_url: resolved.embed_url,
+        content_type: contentType,
+        card_size: cardSize,
+        is_live: isLive,
         data_origin: 'manual_curation',
       });
     },

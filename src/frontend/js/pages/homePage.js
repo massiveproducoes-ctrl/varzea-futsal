@@ -1,40 +1,54 @@
-import { MOMENT_CATEGORY_OPTIONS } from '../config.js';
+import {
+  BENTO_PROMO_CARD,
+  HOME_BREAK_BANNER,
+  MOMENT_CATEGORY_OPTIONS,
+} from '../config.js';
 import { api } from '../api/apiClient.js';
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { getCreatorRoleLabel, getInitials } from '../utils/formatters.js';
 import { createRegionFilter } from '../components/regionFilter.js';
 import { createMatchCard } from '../components/matchCard.js';
-import { createMomentCard } from '../components/momentCard.js';
+import { createMomentCard, createPromoBentoCard } from '../components/momentCard.js';
 import { openMomentModal } from '../components/momentModal.js';
 import { createEmptyState } from '../components/emptyState.js';
 import { showToast } from '../components/toast.js';
 
-function createCreatorPill(creator) {
+function createCreatorSpotlightCard(creator) {
   const avatarSrc = safeUrl(creator.avatar_url);
-  const avatarEl = avatarSrc
+  const logoEl = avatarSrc
     ? el('img', {
         src: avatarSrc,
         alt: creator.name,
-        className: 'avatar',
+        className: 'creator-spotlight__logo',
         loading: 'lazy',
       })
-    : el('span', { className: 'avatar', text: getInitials(creator.name) });
+    : el('span', {
+        className: 'creator-spotlight__logo creator-spotlight__logo--fallback',
+        text: getInitials(creator.name),
+      });
 
   return el(
     'a',
     {
       href: `/creators/${creator.slug}`,
-      className: 'card card--interactive creator-pill',
+      className: 'card card--interactive creator-spotlight',
       dataset: { link: 'true' },
     },
     [
-      avatarEl,
-      el('span', { className: 'text-xs truncate', style: 'width:100%;font-weight:600;', text: creator.name }),
-      el('div', { style: 'display:flex;align-items:center;gap:0.3rem;' }, [
-        el('span', { className: 'text-xs text-subtle', text: getCreatorRoleLabel(creator.role) }),
-        creator.state_code
-          ? el('span', { className: 'mono text-xs text-muted', text: creator.state_code })
-          : null,
+      logoEl,
+      el('div', { className: 'creator-spotlight__info' }, [
+        el('strong', { className: 'text-sm truncate', text: creator.name }),
+        el('span', {
+          className: 'text-xs text-muted truncate',
+          text: [
+            getCreatorRoleLabel(creator.role),
+            creator.city && creator.state_code
+              ? `${creator.city}/${creator.state_code}`
+              : creator.state_code,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        }),
       ]),
     ],
   );
@@ -62,15 +76,99 @@ function createCategoryChips({ activeCategory, onChange }) {
   return row;
 }
 
+function createBreakBanner(bannerConfig) {
+  if (!bannerConfig?.enabled) return null;
+
+  const targetHref = bannerConfig.href || '/submit';
+  const isExternal = targetHref.startsWith('http://') || targetHref.startsWith('https://');
+  const bannerImgSrc = safeUrl(bannerConfig.imageUrl);
+
+  const linkAttrs = {
+    href: targetHref,
+    className: 'btn btn--primary btn--sm',
+    text: bannerConfig.ctaLabel || 'Saiba mais',
+  };
+  if (isExternal) {
+    linkAttrs.target = '_blank';
+    linkAttrs.rel = 'noopener noreferrer';
+  } else {
+    linkAttrs.dataset = { link: 'true' };
+  }
+
+  return el('section', { className: 'home-break-banner', 'aria-label': 'Destaque parceiro' }, [
+    bannerImgSrc
+      ? el(
+          'a',
+          {
+            href: targetHref,
+            target: isExternal ? '_blank' : undefined,
+            rel: isExternal ? 'noopener noreferrer' : undefined,
+            dataset: isExternal ? undefined : { link: 'true' },
+            className: 'card card--interactive home-break-banner__img-wrap',
+          },
+          [
+            el('img', {
+              src: bannerImgSrc,
+              alt: bannerConfig.title || 'Banner parceiro',
+              className: 'home-break-banner__img',
+              loading: 'lazy',
+            }),
+          ],
+        )
+      : el('div', { className: 'card home-break-banner__card' }, [
+          el('div', { className: 'home-break-banner__copy' }, [
+            bannerConfig.eyebrow
+              ? el('span', { className: 'mono text-xs text-subtle', text: bannerConfig.eyebrow })
+              : null,
+            el('strong', { className: 'home-break-banner__title', text: bannerConfig.title }),
+            bannerConfig.subtitle
+              ? el('p', { className: 'text-sm text-muted', text: bannerConfig.subtitle })
+              : null,
+          ]),
+          el('a', linkAttrs),
+        ]),
+  ]);
+}
+
+function observeBentoVideoLoops(rootEl) {
+  if (typeof IntersectionObserver === 'undefined') {
+    for (const video of rootEl.querySelectorAll('video[data-bento-loop="true"]')) {
+      video.play().catch(() => {});
+    }
+    return null;
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const video = entry.target;
+        if (entry.isIntersecting) {
+          video.play().catch(() => {});
+        } else {
+          video.pause();
+        }
+      }
+    },
+    { threshold: 0.35 },
+  );
+
+  for (const video of rootEl.querySelectorAll('video[data-bento-loop="true"]')) {
+    observer.observe(video);
+  }
+
+  return observer;
+}
+
 function renderSkeletons(wrapper) {
   clearNode(wrapper);
   wrapper.appendChild(
     el('div', { className: 'form-stack' }, [
       el('div', { className: 'skeleton', style: 'min-height:110px;' }),
-      el('div', { className: 'skeleton', style: 'min-height:150px;' }),
-      el('div', { className: 'moments-grid' }, [
-        el('div', { className: 'skeleton', style: 'aspect-ratio:9/16;' }),
-        el('div', { className: 'skeleton', style: 'aspect-ratio:9/16;' }),
+      el('div', { className: 'bento-grid' }, [
+        el('div', { className: 'skeleton bento-card--9x16' }),
+        el('div', { className: 'skeleton bento-card--16x9' }),
+        el('div', { className: 'skeleton bento-card--1x1' }),
+        el('div', { className: 'skeleton bento-card--3x4' }),
       ]),
     ]),
   );
@@ -80,8 +178,10 @@ export async function renderHomePage({ container, searchParams }) {
   const state = {
     region: (searchParams?.get('region') || 'ALL').toUpperCase(),
     momentCategory: (searchParams?.get('momentCategory') || 'all').toLowerCase(),
+    deepLinkMomentId: searchParams?.get('moment') || null,
   };
 
+  let activeVideoObserver = null;
   const pageWrap = el('div', { className: 'container' });
   container.appendChild(pageWrap);
 
@@ -96,6 +196,11 @@ export async function renderHomePage({ container, searchParams }) {
   }
 
   async function loadAndRender() {
+    if (activeVideoObserver) {
+      activeVideoObserver.disconnect();
+      activeVideoObserver = null;
+    }
+
     renderSkeletons(pageWrap);
 
     try {
@@ -112,40 +217,27 @@ export async function renderHomePage({ container, searchParams }) {
       const matches = data?.matches || [];
       const moments = data?.moments || [];
 
-      // 1. Creators & Independent Channels Strip (RF01)
-      const creatorsSection = el('section', { className: 'section' }, [
-        el('div', { className: 'section-header' }, [
-          el('h2', { className: 'section-title', text: 'Criadores e Canais' }),
-          el('a', {
-            href: '/radar?tab=creators',
-            className: 'section-link',
-            dataset: { link: 'true' },
-            text: 'Ver todos',
-          }),
-        ]),
-        creators.length > 0
-          ? el(
-              'div',
-              { className: 'h-scroll' },
-              creators.map((creator) => createCreatorPill(creator)),
-            )
-          : createEmptyState({
-              title: 'Nenhum canal cadastrado ainda',
-              description: 'Indique canais de transmissão, narradores e páginas independentes da sua região.',
-              ctaLabel: 'Enviar canal com prova',
-              ctaHref: '/submit',
-            }),
-      ]);
+      // Only show LIVE cards if marked active (is_live === true) in the database
+      const visibleMoments = moments.filter((m) => {
+        if (m.content_type === 'live') {
+          return Boolean(m.is_live);
+        }
+        return true;
+      });
 
-      // 2. Matches & Finals Strip with Territorial Filter (RF02, RN05)
-      const matchesSection = el('section', { className: 'section' }, [
+      const modalPlaylist = visibleMoments.filter(
+        (m) => !m.is_live && m.content_type !== 'live' && m.content_type !== 'promo',
+      );
+
+      // 1. Scoreboard Strip ("Jogos e Finais") — top bar right below navbar
+      const matchesSection = el('section', { className: 'section home-scoreboard-bar' }, [
         el('div', { className: 'section-header' }, [
           el('h2', { className: 'section-title', text: 'Jogos e Finais' }),
           el('a', {
             href: '/tournaments',
             className: 'section-link',
             dataset: { link: 'true' },
-            text: 'Torneios',
+            text: 'Ver torneios',
           }),
         ]),
         createRegionFilter({
@@ -171,10 +263,40 @@ export async function renderHomePage({ container, searchParams }) {
             }),
       ]);
 
-      // 3. Priority Vertical 9:16 Videos Showcase (RF03, RF09)
-      const momentsSection = el('section', { className: 'section' }, [
+      // 2. Bento Mosaic (Main Fold)
+      const bentoNodes = [];
+      const hasDbPromo = visibleMoments.some((m) => m.content_type === 'promo');
+
+      visibleMoments.forEach((moment, index) => {
+        bentoNodes.push(
+          createMomentCard(moment, {
+            bento: true,
+            deferVideoPlay: true,
+            onSelect: (selected) => openMomentModal(selected, { moments: modalPlaylist }),
+          }),
+        );
+
+        // Insert configurable promo block after the 3rd card when enabled and no DB promo exists
+        if (!hasDbPromo && BENTO_PROMO_CARD.enabled && index === 2) {
+          const promoEl = createPromoBentoCard(BENTO_PROMO_CARD);
+          if (promoEl) bentoNodes.push(promoEl);
+        }
+      });
+
+      // If there are 1–2 published moments and promo is enabled, place promo nicely at the end
+      if (
+        !hasDbPromo &&
+        BENTO_PROMO_CARD.enabled &&
+        visibleMoments.length > 0 &&
+        visibleMoments.length < 3
+      ) {
+        const promoEl = createPromoBentoCard(BENTO_PROMO_CARD);
+        if (promoEl) bentoNodes.push(promoEl);
+      }
+
+      const bentoSection = el('section', { className: 'section home-bento-section' }, [
         el('div', { className: 'section-header' }, [
-          el('h2', { className: 'section-title', text: 'Vídeos 9:16' }),
+          el('h1', { className: 'section-title', text: 'Mosaico da Várzea' }),
           el('a', {
             href: '/submit',
             className: 'btn btn--primary btn--sm',
@@ -191,16 +313,8 @@ export async function renderHomePage({ container, searchParams }) {
             loadAndRender();
           },
         }),
-        moments.length > 0
-          ? el(
-              'div',
-              { className: 'moments-grid' },
-              moments.map((moment) =>
-                createMomentCard(moment, {
-                  onSelect: (selected) => openMomentModal(selected),
-                }),
-              ),
-            )
+        visibleMoments.length > 0
+          ? el('div', { className: 'bento-grid' }, bentoNodes)
           : createEmptyState({
               title:
                 state.region === 'ALL' && state.momentCategory === 'all'
@@ -208,16 +322,59 @@ export async function renderHomePage({ container, searchParams }) {
                   : 'Nenhum vídeo encontrado para este filtro',
               description:
                 state.region === 'ALL' && state.momentCategory === 'all'
-                  ? 'Envie o link de um lance da várzea com prova para estrear a vitrine!'
-                  : 'Ainda não temos vídeos 9:16 nessa combinação de região e categoria. Envie o link de um lance!',
+                  ? 'Envie o link de um lance da várzea com prova para estrear o mosaico!'
+                  : 'Ainda não temos lances nessa combinação de região e categoria. Envie o seu!',
               ctaLabel: 'Enviar vídeo com prova',
               ctaHref: '/submit',
             }),
       ]);
 
-      pageWrap.appendChild(creatorsSection);
+      // 3. Visual Break Banner (Horizontal Partner / Ad Slot)
+      const breakBanner = createBreakBanner(HOME_BREAK_BANNER);
+
+      // 4. Creators & Channels Section (Last, at the footer of Home with large clickable logos)
+      const creatorsSection = el('section', { className: 'section home-creators-footer' }, [
+        el('div', { className: 'section-header' }, [
+          el('h2', { className: 'section-title', text: 'Criadores e Canais' }),
+          el('a', {
+            href: '/radar?tab=creators',
+            className: 'section-link',
+            dataset: { link: 'true' },
+            text: 'Ver todos',
+          }),
+        ]),
+        creators.length > 0
+          ? el(
+              'div',
+              { className: 'creators-spotlight-grid' },
+              creators.map((creator) => createCreatorSpotlightCard(creator)),
+            )
+          : createEmptyState({
+              title: 'Nenhum canal cadastrado ainda',
+              description: 'Indique canais de transmissão, narradores e páginas independentes da sua região.',
+              ctaLabel: 'Enviar canal com prova',
+              ctaHref: '/submit',
+            }),
+      ]);
+
       pageWrap.appendChild(matchesSection);
-      pageWrap.appendChild(momentsSection);
+      pageWrap.appendChild(bentoSection);
+      if (breakBanner) pageWrap.appendChild(breakBanner);
+      pageWrap.appendChild(creatorsSection);
+
+      // Play Bento video loops strictly when visible in the viewport
+      activeVideoObserver = observeBentoVideoLoops(bentoSection);
+
+      // Deep-link support for shared moment links (/?moment=<id>)
+      if (state.deepLinkMomentId) {
+        const target = modalPlaylist.find(
+          (item) => String(item.id) === String(state.deepLinkMomentId),
+        );
+        state.deepLinkMomentId = null;
+        if (target) {
+          openMomentModal(target, { moments: modalPlaylist });
+        }
+      }
     } catch (error) {
       clearNode(pageWrap);
       showToast(error.message || 'Erro ao carregar a página inicial.', 'error');
