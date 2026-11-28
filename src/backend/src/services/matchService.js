@@ -192,6 +192,41 @@ export function createMatchService({
       }
       return true;
     },
+
+    async getMatchMoments(matchId, { limit = 6 } = {}) {
+      const match = await matchRepository.findById(matchId);
+      if (!match) {
+        throw AppError.notFound('Partida não encontrada.');
+      }
+
+      const cappedLimit = Math.min(Math.max(1, Number(limit) || 6), 12);
+      const matchMomentsRes = await momentRepository.findMany({
+        matchId: match.id,
+        onlyAvailable: true,
+        page: 1,
+        limit: cappedLimit,
+      });
+
+      const directItems = matchMomentsRes?.items || [];
+      if (directItems.length > 0) {
+        return { items: directItems.slice(0, cappedLimit), source: 'match' };
+      }
+
+      if (match.tournament_id) {
+        const tournamentMomentsRes = await momentRepository.findMany({
+          tournamentId: match.tournament_id,
+          onlyAvailable: true,
+          page: 1,
+          limit: cappedLimit,
+        });
+        const fallbackItems = tournamentMomentsRes?.items || [];
+        if (fallbackItems.length > 0) {
+          return { items: fallbackItems.slice(0, cappedLimit), source: 'tournament' };
+        }
+      }
+
+      return { items: [], source: 'none' };
+    },
   };
 }
 

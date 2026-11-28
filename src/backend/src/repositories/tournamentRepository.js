@@ -248,7 +248,9 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
         .select('*')
         .eq('tournament_id', tournamentId)
         .order('group_name', { ascending: true })
-        .order('position', { ascending: true });
+        .order('position', { ascending: true })
+        .order('points', { ascending: false })
+        .order('goal_diff', { ascending: false });
 
       if (error) {
         // Gracefully return empty if table hasn't been migrated yet
@@ -258,12 +260,24 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       return data || [];
     },
 
-    async replaceStandings(tournamentId, rows) {
+    async listStandings(tournamentId) {
+      return this.findStandingsByTournamentId(tournamentId);
+    },
+
+    async replaceStandings(tournamentId, groupNameOrRows, maybeRows = null) {
       const client = getClient();
-      const { error: delError } = await client
+      const isPerGroup = typeof groupNameOrRows === 'string' && Array.isArray(maybeRows);
+      const groupName = isPerGroup ? groupNameOrRows.trim() || 'Classificação Geral' : null;
+      const rows = isPerGroup ? maybeRows : groupNameOrRows;
+
+      let delQuery = client
         .from('tournament_standings')
         .delete()
         .eq('tournament_id', tournamentId);
+      if (groupName) {
+        delQuery = delQuery.eq('group_name', groupName);
+      }
+      const { error: delError } = await delQuery;
 
       if (delError) {
         throw mapSupabaseError(delError, 'Erro ao limpar tabela de classificação anterior.');
@@ -274,23 +288,23 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       }
 
       const normalized = rows.map((row, index) => {
-        const gf = Number(row.goals_for) || 0;
-        const ga = Number(row.goals_against) || 0;
-        const gd =
-          row.goal_diff !== undefined && row.goal_diff !== null
-            ? Number(row.goal_diff)
-            : gf - ga;
+        const gf = Math.max(0, Number(row.goals_for) || 0);
+        const ga = Math.max(0, Number(row.goals_against) || 0);
+        const gd = gf - ga;
         return {
           tournament_id: tournamentId,
-          group_name: String(row.group_name || 'Classificação Geral').trim() || 'Classificação Geral',
+          group_name:
+            groupName ||
+            String(row.group_name || 'Classificação Geral').trim() ||
+            'Classificação Geral',
           position: Math.max(1, Number(row.position) || index + 1),
           team_name: String(row.team_name || '').trim(),
           played: Math.max(0, Number(row.played) || 0),
           wins: Math.max(0, Number(row.wins) || 0),
           draws: Math.max(0, Number(row.draws) || 0),
           losses: Math.max(0, Number(row.losses) || 0),
-          goals_for: Math.max(0, gf),
-          goals_against: Math.max(0, ga),
+          goals_for: gf,
+          goals_against: ga,
           goal_diff: gd,
           points: Number(row.points) || 0,
         };
@@ -309,20 +323,30 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       return data || [];
     },
 
-    async findArchivesByTournamentId(tournamentId) {
+    async findArchivesByTournamentId(tournamentId, { docType = null } = {}) {
       const client = getClient();
-      const { data, error } = await client
+      let query = client
         .from('tournament_archives')
         .select('*')
         .eq('tournament_id', tournamentId)
         .order('recorded_year', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false });
 
+      if (docType) {
+        query = query.eq('doc_type', docType);
+      }
+
+      const { data, error } = await query;
+
       if (error) {
         if (error.code === '42P01' || error.code === 'PGRST205') return [];
         throw mapSupabaseError(error, 'Erro ao buscar acervo histórico do torneio.');
       }
       return data || [];
+    },
+
+    async listArchives(tournamentId, options = {}) {
+      return this.findArchivesByTournamentId(tournamentId, options);
     },
 
     async createArchive(tournamentId, payload) {
@@ -352,6 +376,34 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
         throw mapSupabaseError(error, 'Erro ao remover documento do acervo.');
       }
       return Boolean(data);
+    },
+
+    async deleteArchive(archiveId) {
+      return this.removeArchive(archiveId);
+    },
+
+    async listHistoricalArchive() {
+      const client = getClient();
+      const { data, error } = await client
+        .from('tournaments')
+        .select(TOURNAMENT_SELECT)
+        .in('status', ['archived', 'finished'])
+        .order('season_year', { ascending: false, nullsFirst: false })
+        .order('start_date', { ascending: false, nullsFirst: false });
+
+      if (error) {
+        throw mapSupabaseError(error, 'Erro ao listar acervo histórico de torneios.');
+      }
+
+      const items = data || [];
+      const ids = items.map((t) => t.id).filter(Boolean);
+      const counts = await this.findCountsByTournamentIds(ids);
+
+      return items.map((t) => ({
+        ...t,
+        moments_count: counts.momentsCount.get(t.id) || 0,
+        archives_count: counts.archivesCount.get(t.id) || 0,
+      }));
     },
 
     async create(payload) {

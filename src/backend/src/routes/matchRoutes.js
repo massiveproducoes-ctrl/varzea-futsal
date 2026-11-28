@@ -20,6 +20,16 @@ export function createMatchRoutes(matchService = defaultMatchService) {
     }
   });
 
+  router.get('/:id/moments', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const result = await matchService.getMatchMoments(id, { limit: 6 });
+      res.status(200).json({ data: result.items, meta: { source: result.source } });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get('/:id', async (req, res, next) => {
     try {
       const { id } = parseParams(uuidParamSchema, req.params);

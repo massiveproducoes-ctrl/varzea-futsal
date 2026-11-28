@@ -42,4 +42,8 @@ export class AppError extends Error {
   static internal(message = 'Erro interno do servidor. Tente novamente em instantes.') {
     return new AppError(500, 'INTERNAL_ERROR', message);
   }
+
+  static serviceUnavailable(message = 'Serviço temporariamente indisponível.') {
+    return new AppError(503, 'SERVICE_UNAVAILABLE', message);
+  }
 }

@@ -4,6 +4,38 @@ import { getStatesForRegionFilter } from '../constants/regions.js';
 import { tournamentRepository as defaultTournamentRepository } from '../repositories/tournamentRepository.js';
 import { matchRepository as defaultMatchRepository } from '../repositories/matchRepository.js';
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
+import { storageRepository as defaultStorageRepository } from '../repositories/storageRepository.js';
+
+export function groupStandingsRows(rows = []) {
+  const byGroup = new Map();
+  for (const row of rows || []) {
+    const groupName = String(row?.group_name || 'Classificação Geral').trim() || 'Classificação Geral';
+    if (!byGroup.has(groupName)) {
+      byGroup.set(groupName, []);
+    }
+    const gf = Math.max(0, Number(row.goals_for) || 0);
+    const ga = Math.max(0, Number(row.goals_against) || 0);
+    byGroup.get(groupName).push({
+      ...row,
+      group_name: groupName,
+      goals_for: gf,
+      goals_against: ga,
+      goal_diff: gf - ga,
+    });
+  }
+
+  return [...byGroup.entries()].map(([group_name, groupRows]) => ({
+    group_name,
+    rows: [...groupRows].sort((a, b) => {
+      const posA = Number(a.position) || 999;
+      const posB = Number(b.position) || 999;
+      if (posA !== posB) return posA - posB;
+      const ptsDiff = (Number(b.points) || 0) - (Number(a.points) || 0);
+      if (ptsDiff !== 0) return ptsDiff;
+      return (Number(b.goal_diff) || 0) - (Number(a.goal_diff) || 0);
+    }),
+  }));
+}
 
 export function buildKnockoutBracket(matches) {
   const knockoutMatches = (matches || []).filter(
@@ -45,6 +77,7 @@ export function createTournamentService({
   tournamentRepository = defaultTournamentRepository,
   matchRepository = defaultMatchRepository,
   momentRepository = defaultMomentRepository,
+  storageRepository = defaultStorageRepository,
 } = {}) {
   return {
     async listTournaments({
@@ -204,6 +237,7 @@ export function createTournamentService({
         broadcaster: tournament.broadcaster || null,
         broadcasters,
         standings,
+        standings_by_group: groupStandingsRows(standings),
         archives,
         matches,
         knockout_bracket: knockoutBracket,
@@ -294,28 +328,104 @@ export function createTournamentService({
       return tournamentRepository.findStandingsByTournamentId(tournamentId);
     },
 
-    async replaceTournamentStandings(tournamentId, rows) {
-      const existing = await tournamentRepository.findById(tournamentId);
-      if (!existing) throw AppError.notFound('Torneio não encontrado.');
-      return tournamentRepository.replaceStandings(tournamentId, rows);
+    async listTournamentStandingsBySlug(slug) {
+      const tournament = await tournamentRepository.findBySlug(slug);
+      if (!tournament) throw AppError.notFound('Torneio não encontrado.');
+      const standings =
+        typeof tournamentRepository.findStandingsByTournamentId === 'function'
+          ? await tournamentRepository.findStandingsByTournamentId(tournament.id)
+          : [];
+      return groupStandingsRows(standings);
     },
 
-    async listTournamentArchives(tournamentId) {
+    async replaceTournamentStandings(tournamentId, rowsOrPayload) {
       const existing = await tournamentRepository.findById(tournamentId);
       if (!existing) throw AppError.notFound('Torneio não encontrado.');
-      return tournamentRepository.findArchivesByTournamentId(tournamentId);
+
+      const isObjectPayload =
+        rowsOrPayload && !Array.isArray(rowsOrPayload) && Array.isArray(rowsOrPayload.rows);
+      const groupName = isObjectPayload ? rowsOrPayload.group_name || null : null;
+      const rawRows = isObjectPayload ? rowsOrPayload.rows : rowsOrPayload;
+
+      const recomputedRows = (rawRows || []).map((row, idx) => {
+        const gf = Math.max(0, Number(row.goals_for) || 0);
+        const ga = Math.max(0, Number(row.goals_against) || 0);
+        return {
+          ...row,
+          group_name: groupName || String(row.group_name || 'Classificação Geral').trim() || 'Classificação Geral',
+          position: Math.max(1, Number(row.position) || idx + 1),
+          goals_for: gf,
+          goals_against: ga,
+          goal_diff: gf - ga,
+        };
+      });
+
+      if (groupName && tournamentRepository.replaceStandings.length >= 3) {
+        return tournamentRepository.replaceStandings(tournamentId, groupName, recomputedRows);
+      }
+      return tournamentRepository.replaceStandings(tournamentId, recomputedRows);
     },
 
-    async createTournamentArchive(tournamentId, payload) {
+    async saveStandings(tournamentId, payload) {
+      return this.replaceTournamentStandings(tournamentId, payload);
+    },
+
+    async listTournamentArchives(tournamentId, options = {}) {
       const existing = await tournamentRepository.findById(tournamentId);
       if (!existing) throw AppError.notFound('Torneio não encontrado.');
-      return tournamentRepository.createArchive(tournamentId, payload);
+      return tournamentRepository.findArchivesByTournamentId(tournamentId, options);
+    },
+
+    async listTournamentArchivesBySlug(slug, { docType = null } = {}) {
+      const tournament = await tournamentRepository.findBySlug(slug);
+      if (!tournament) throw AppError.notFound('Torneio não encontrado.');
+      if (typeof tournamentRepository.findArchivesByTournamentId !== 'function') {
+        return [];
+      }
+      return tournamentRepository.findArchivesByTournamentId(tournament.id, { docType });
+    },
+
+    async listHistoricalArchive() {
+      if (typeof tournamentRepository.listHistoricalArchive === 'function') {
+        return tournamentRepository.listHistoricalArchive();
+      }
+      const { items } = await tournamentRepository.findMany({
+        statuses: ['archived', 'finished'],
+        page: 1,
+        limit: 50,
+      });
+      return items || [];
+    },
+
+    async createTournamentArchive(tournamentId, payload, file = null) {
+      const existing = await tournamentRepository.findById(tournamentId);
+      if (!existing) throw AppError.notFound('Torneio não encontrado.');
+
+      const archivePayload = { ...payload };
+      if (file?.buffer) {
+        const uploaded = await storageRepository.uploadTournamentArchiveFile({
+          tournamentId,
+          buffer: file.buffer,
+          contentType: file.mimetype,
+        });
+        archivePayload.media_url = uploaded.publicUrl;
+      }
+
+      return tournamentRepository.createArchive(tournamentId, archivePayload);
+    },
+
+    async addArchive(tournamentId, payload, file = null) {
+      return this.createTournamentArchive(tournamentId, payload, file);
     },
 
     async deleteTournamentArchive(archiveId) {
       const removed = await tournamentRepository.removeArchive(archiveId);
       if (!removed) throw AppError.notFound('Documento do acervo não encontrado.');
       return true;
+    },
+
+    async removeArchive(archiveId) {
+      return this.deleteTournamentArchive(archiveId);
     },
   };
 }

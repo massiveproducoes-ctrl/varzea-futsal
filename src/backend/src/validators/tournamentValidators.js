@@ -98,7 +98,7 @@ export const replaceTournamentEntriesSchema = z.object({
   entries: z.array(entryItemSchema),
 });
 
-const standingRowSchema = z.object({
+export const standingsRowSchema = z.object({
   group_name: z.string().trim().min(1).max(80).default('Classificação Geral'),
   position: z.coerce.number().int().min(1).default(1),
   team_name: z.string().trim().min(1, 'Informe o nome do time.').max(120),
@@ -112,11 +112,25 @@ const standingRowSchema = z.object({
   points: z.coerce.number().int().default(0),
 });
 
-export const replaceTournamentStandingsSchema = z.object({
-  rows: z.array(standingRowSchema),
+export const standingsPayloadSchema = z.object({
+  group_name: z.string().trim().min(1).max(80).optional(),
+  rows: z.array(standingsRowSchema),
 });
 
-export const createTournamentArchiveSchema = z.object({
+export const replaceTournamentStandingsSchema = standingsPayloadSchema;
+
+const optionalHttpsUrlSchema = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+  z
+    .string()
+    .trim()
+    .url('Informe um link válido.')
+    .refine((url) => url.startsWith('https://'), 'O link do documento deve começar com https://.')
+    .nullable()
+    .optional(),
+);
+
+export const archiveCreateSchema = z.object({
   doc_type: z
     .enum(TOURNAMENT_ARCHIVE_DOC_TYPES, {
       errorMap: () => ({
@@ -129,11 +143,26 @@ export const createTournamentArchiveSchema = z.object({
     .trim()
     .min(2, 'O título deve ter pelo menos 2 caracteres.')
     .max(200, 'Título muito longo.'),
-  media_url: optionalUrlSchema,
+  media_url: optionalHttpsUrlSchema,
   source_credit: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(3000).nullable().optional(),
   recorded_year: z.preprocess(
     (val) => (val === '' || val === null || val === undefined ? null : val),
     z.coerce.number().int().min(1950).max(2100).nullable().optional(),
+  ),
+});
+
+export const createTournamentArchiveSchema = archiveCreateSchema;
+
+export const listTournamentArchivesQuerySchema = z.object({
+  doc_type: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .enum(TOURNAMENT_ARCHIVE_DOC_TYPES, {
+        errorMap: () => ({
+          message: 'Tipo de documento inválido. Use scoresheet, photo, document ou story.',
+        }),
+      })
+      .optional(),
   ),
 });

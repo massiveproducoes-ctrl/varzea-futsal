@@ -1,20 +1,26 @@
 import crypto from 'node:crypto';
 import { getSupabaseAdminClient } from '../config/supabase.js';
 import {
+  ALLOWED_ARCHIVE_MIME_TYPES,
   MEDIA_FOLDERS,
   PROOF_SIGNED_URL_TTL_SECONDS,
+  TOURNAMENT_ARCHIVE_MAX_BYTES,
 } from '../constants/domain.js';
 import { AppError } from '../constants/errors.js';
 
 export const PUBLIC_MEDIA_BUCKET = 'public-media';
 export const SUBMISSION_PROOFS_BUCKET = 'submission-proofs';
 export const MOMENT_PREVIEWS_BUCKET = 'moment-previews';
+export const TOURNAMENT_ARCHIVES_BUCKET = 'tournament-archives';
 
 const MIME_TO_EXTENSION = Object.freeze({
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
+  'application/pdf': 'pdf',
 });
+
+const ALLOWED_ARCHIVE_MIME_SET = new Set(ALLOWED_ARCHIVE_MIME_TYPES);
 
 const ALLOWED_FOLDER_SET = new Set(MEDIA_FOLDERS);
 
@@ -150,6 +156,47 @@ export function createStorageRepository(getClient = getSupabaseAdminClient) {
         throw AppError.internal('Não foi possível remover o print de prova.');
       }
       return true;
+    },
+
+    async uploadTournamentArchiveFile({ tournamentId, buffer, contentType }) {
+      if (!ALLOWED_ARCHIVE_MIME_SET.has(contentType)) {
+        throw AppError.unprocessable(
+          'Formato inválido para acervo. Envie PNG, JPG, WEBP ou PDF.',
+        );
+      }
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw AppError.unprocessable('Arquivo do acervo vazio ou inválido.');
+      }
+      if (buffer.length > TOURNAMENT_ARCHIVE_MAX_BYTES) {
+        throw AppError.payloadTooLarge(
+          'O arquivo do acervo excede o limite de 10 MB.',
+        );
+      }
+
+      const objectPath = buildObjectPath(`tournaments/${tournamentId}`, contentType);
+      assertSafeStoragePath(objectPath);
+
+      const client = getClient();
+      const { error } = await client.storage
+        .from(TOURNAMENT_ARCHIVES_BUCKET)
+        .upload(objectPath, buffer, {
+          contentType,
+          upsert: false,
+          cacheControl: '3600',
+        });
+
+      if (error) {
+        throw AppError.internal('Não foi possível enviar o arquivo para o acervo histórico.');
+      }
+
+      const { data } = client.storage
+        .from(TOURNAMENT_ARCHIVES_BUCKET)
+        .getPublicUrl(objectPath);
+
+      return {
+        path: objectPath,
+        publicUrl: data.publicUrl,
+      };
     },
   };
 }

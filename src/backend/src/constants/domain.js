@@ -222,7 +222,16 @@ export const ALLOWED_IMAGE_MIME_TYPES = Object.freeze([
   'image/webp',
 ]);
 
+export const ALLOWED_ARCHIVE_MIME_TYPES = Object.freeze([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+]);
+
 export const PROOF_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const EDITORIAL_MEDIA_MAX_BYTES = 3 * 1024 * 1024;
+export const STANDINGS_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+export const TOURNAMENT_ARCHIVE_MAX_BYTES = 10 * 1024 * 1024;
 export const STALE_LIVE_THRESHOLD_HOURS = 3;
 export const PROOF_SIGNED_URL_TTL_SECONDS = 300;
