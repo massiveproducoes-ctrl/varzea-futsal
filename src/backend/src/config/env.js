@@ -10,6 +10,9 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: z.string().optional().or(z.literal('')),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().or(z.literal('')),
   INSTAGRAM_COOKIES: z.string().optional().or(z.literal('')),
+  YOUTUBE_API_KEY: z.string().optional().or(z.literal('')),
+  APIFY_TOKEN: z.string().optional().or(z.literal('')),
+  RADAR_CRON_ENABLED: z.string().optional().default('true'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
 });
@@ -35,6 +38,9 @@ export function loadEnv(source = process.env) {
     SUPABASE_ANON_KEY: data.SUPABASE_ANON_KEY || null,
     SUPABASE_SERVICE_ROLE_KEY: data.SUPABASE_SERVICE_ROLE_KEY || null,
     INSTAGRAM_COOKIES: data.INSTAGRAM_COOKIES || null,
+    YOUTUBE_API_KEY: data.YOUTUBE_API_KEY || null,
+    APIFY_TOKEN: data.APIFY_TOKEN || null,
+    RADAR_CRON_ENABLED: data.RADAR_CRON_ENABLED !== 'false',
     corsOrigins,
   });
 }

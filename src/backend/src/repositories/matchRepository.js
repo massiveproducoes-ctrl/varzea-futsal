@@ -207,6 +207,43 @@ export function createMatchRepository(getClient = getSupabaseAdminClient) {
       return Boolean(data);
     },
 
+    async hasActiveOrUpcomingMatchWindow({
+      lookbackHours = 4,
+      lookaheadHours = 6,
+    } = {}) {
+      const client = getClient();
+      const now = Date.now();
+      const windowStart = new Date(now - lookbackHours * 3600 * 1000).toISOString();
+      const windowEnd = new Date(now + lookaheadHours * 3600 * 1000).toISOString();
+
+      const [liveRes, windowRes] = await Promise.all([
+        client
+          .from('matches')
+          .select('id')
+          .eq('status', 'live')
+          .limit(1),
+        client
+          .from('matches')
+          .select('id')
+          .in('status', ['scheduled', 'live'])
+          .gte('kickoff_at', windowStart)
+          .lte('kickoff_at', windowEnd)
+          .limit(1),
+      ]);
+
+      if (liveRes.error) {
+        throw mapSupabaseError(liveRes.error, 'Erro ao verificar jogos ao vivo para o radar.');
+      }
+      if (windowRes.error) {
+        throw mapSupabaseError(windowRes.error, 'Erro ao verificar janela de jogos para o radar.');
+      }
+
+      return Boolean(
+        (liveRes.data && liveRes.data.length > 0) ||
+          (windowRes.data && windowRes.data.length > 0),
+      );
+    },
+
     async count() {
       const client = getClient();
       const { count, error } = await client

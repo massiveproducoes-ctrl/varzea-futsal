@@ -73,6 +73,33 @@ export function createSubmissionRepository(getClient = getSupabaseAdminClient) {
       return data || null;
     },
 
+    async existsByExternalUrl(url) {
+      if (!url) return false;
+      const client = getClient();
+
+      const [proofRes, payloadRes] = await Promise.all([
+        client
+          .from('submissions')
+          .select('id')
+          .eq('proof_url', url)
+          .limit(1),
+        client
+          .from('submissions')
+          .select('id')
+          .eq('payload->>external_url', url)
+          .limit(1),
+      ]);
+
+      if (proofRes.error) {
+        throw mapSupabaseError(proofRes.error, 'Erro ao verificar duplicidade na fila.');
+      }
+      if (payloadRes.error) {
+        throw mapSupabaseError(payloadRes.error, 'Erro ao verificar duplicidade de link na fila.');
+      }
+
+      return Boolean((proofRes.data && proofRes.data.length > 0) || (payloadRes.data && payloadRes.data.length > 0));
+    },
+
     async countByStatus(status = 'pending') {
       const client = getClient();
       const { count, error } = await client

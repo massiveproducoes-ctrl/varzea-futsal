@@ -21,6 +21,7 @@ import { createAdminCreatorRoutes } from './admin/adminCreatorRoutes.js';
 import { createAdminVenueRoutes } from './admin/adminVenueRoutes.js';
 import { createAdminMomentRoutes } from './admin/adminMomentRoutes.js';
 import { createAdminMediaRoutes } from './admin/adminMediaRoutes.js';
+import { createAdminRadarRoutes } from './admin/adminRadarRoutes.js';
 
 export function createApiRouter({ services = {}, middlewares = {} } = {}) {
   const router = Router();
@@ -126,6 +127,13 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     '/admin/media',
     createAdminMediaRoutes({
       mediaService: services.mediaService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/radar',
+    createAdminRadarRoutes({
+      radarWorkerService: services.radarWorkerService,
       authMiddleware,
     }),
   );

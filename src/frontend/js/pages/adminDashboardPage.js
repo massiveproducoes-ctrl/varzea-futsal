@@ -1,8 +1,4 @@
 import {
-  MOMENT_CARD_SIZE_OPTIONS,
-  MOMENT_CONTENT_TYPE_OPTIONS,
-} from '../config.js';
-import {
   api,
   clearAdminToken,
   getAdminToken,
@@ -10,13 +6,17 @@ import {
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import {
   formatDateTime,
-  getDataOriginLabel,
-  getRejectionReasonLabel,
-  getSubmissionTypeLabel,
+  getCategoryLabel,
 } from '../utils/formatters.js';
 import { showToast } from '../components/toast.js';
 import { mountAdminEditorialPanel } from '../components/adminEditorialPanel.js';
 import { mountAdminPublishedMomentsPanel } from '../components/adminPublishedMomentsPanel.js';
+import { mountAdminRadarPanel } from '../components/adminRadarPanel.js';
+import {
+  getShortSubmissionTypeLabel,
+  getSubmissionOriginBadgeText,
+  openAdminApprovalModal,
+} from '../components/adminApprovalModal.js';
 
 const STATUS_FILTER_OPTIONS = Object.freeze([
   { value: 'pending', label: 'Pendentes' },
@@ -27,8 +27,8 @@ const STATUS_FILTER_OPTIONS = Object.freeze([
 
 const TYPE_FILTER_OPTIONS = Object.freeze([
   { value: '', label: 'Todos os tipos' },
+  { value: 'moment', label: 'Lance / Vídeo' },
   { value: 'match_result', label: 'Resultado de Partida' },
-  { value: 'moment', label: 'Vídeo / Lance 9:16' },
   { value: 'tournament', label: 'Torneio' },
   { value: 'player', label: 'Jogador' },
   { value: 'creator', label: 'Canal / Influenciador' },
@@ -38,23 +38,56 @@ const TYPE_FILTER_OPTIONS = Object.freeze([
 const ORIGIN_FILTER_OPTIONS = Object.freeze([
   { value: '', label: 'Todas as origens' },
   { value: 'community_submission', label: 'Submissão Comunitária' },
+  { value: 'automated_scraper', label: 'Radar de Perfis' },
   { value: 'manual_curation', label: 'Curadoria Manual' },
-  { value: 'automated_scraper', label: 'Coleta Automatizada' },
   { value: 'ai_extraction', label: 'Extração IA' },
-]);
-
-const REJECTION_OPTIONS = Object.freeze([
-  'unreadable_or_insufficient_proof',
-  'broken_or_expired_link',
-  'duplicate_submission',
-  'conflicts_with_official_source',
-  'out_of_scope',
 ]);
 
 function createStatusBadge(status) {
   if (status === 'approved') return el('span', { className: 'badge badge--success', text: 'Aprovada' });
   if (status === 'rejected') return el('span', { className: 'badge badge--danger', text: 'Rejeitada' });
   return el('span', { className: 'badge badge--warning', text: 'Pendente' });
+}
+
+function buildVisualSubmissionSummary(item) {
+  const p = item.payload || {};
+
+  let headline = p.title || p.name || p.nickname || '';
+  if (!headline && (p.home_team || p.away_team)) {
+    const score =
+      p.home_score !== undefined && p.away_score !== undefined
+        ? ` ${p.home_score} x ${p.away_score} `
+        : ' x ';
+    headline = `${p.home_team || 'Mandante'}${score}${p.away_team || 'Visitante'}`;
+  }
+  if (!headline) {
+    headline = `${getShortSubmissionTypeLabel(item.submission_type)} enviado para curadoria`;
+  }
+
+  const metaParts = [];
+  if (p.city && p.state_code) metaParts.push(`${p.city}/${p.state_code}`);
+  else if (p.city) metaParts.push(p.city);
+  else if (p.state_code) metaParts.push(p.state_code);
+
+  if (p.edition) metaParts.push(`Edição ${p.edition}`);
+  if (p.tournament_name) metaParts.push(p.tournament_name);
+  if (p.category) metaParts.push(getCategoryLabel(p.category));
+  if (p.creator_name) metaParts.push(`Canal: ${p.creator_name}`);
+  if (p.full_name) metaParts.push(p.full_name);
+  if (p.handle) metaParts.push(p.handle);
+  if (p.content_type && p.card_size) metaParts.push(`${p.content_type} · ${p.card_size}`);
+
+  const rawDetails =
+    p.context || p.description || p.summary_notes || p.bio || p.notes || '';
+  const excerpt =
+    rawDetails.length > 160 ? `${rawDetails.slice(0, 157)}...` : rawDetails;
+
+  return {
+    headline,
+    metaLine: metaParts.join(' · '),
+    excerpt,
+    thumbUrl: safeUrl(p.thumbnail_url),
+  };
 }
 
 function renderStaleLiveAlert(staleMatches) {
@@ -157,7 +190,6 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     status: 'pending',
     submissionType: '',
     dataOrigin: '',
-    selectedId: null,
   };
 
   const tabContentSlot = el('div');
@@ -203,358 +235,73 @@ export async function renderAdminDashboardPage({ container, navigate }) {
   async function renderQueueTab() {
     clearNode(tabContentSlot);
 
-    const filterRow = el('div', { className: 'form-grid-2', style: 'margin-bottom:1rem;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));' }, [
-      el(
-        'select',
-        {
-          className: 'select',
-          'aria-label': 'Filtrar por status',
-          onChange: (e) => {
-            queueState.status = e.target.value;
-            queueState.selectedId = null;
-            loadSubmissions();
+    const filterRow = el(
+      'div',
+      {
+        className: 'form-grid-2',
+        style: 'margin-bottom:1rem;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));',
+      },
+      [
+        el(
+          'select',
+          {
+            className: 'select',
+            'aria-label': 'Filtrar por status',
+            onChange: (e) => {
+              queueState.status = e.target.value;
+              loadSubmissions();
+            },
           },
-        },
-        STATUS_FILTER_OPTIONS.map((o) =>
-          el('option', { value: o.value, selected: o.value === queueState.status, text: o.label }),
+          STATUS_FILTER_OPTIONS.map((o) =>
+            el('option', { value: o.value, selected: o.value === queueState.status, text: o.label }),
+          ),
         ),
-      ),
-      el(
-        'select',
-        {
-          className: 'select',
-          'aria-label': 'Filtrar por tipo',
-          onChange: (e) => {
-            queueState.submissionType = e.target.value;
-            queueState.selectedId = null;
-            loadSubmissions();
+        el(
+          'select',
+          {
+            className: 'select',
+            'aria-label': 'Filtrar por tipo',
+            onChange: (e) => {
+              queueState.submissionType = e.target.value;
+              loadSubmissions();
+            },
           },
-        },
-        TYPE_FILTER_OPTIONS.map((o) =>
-          el('option', { value: o.value, selected: o.value === queueState.submissionType, text: o.label }),
+          TYPE_FILTER_OPTIONS.map((o) =>
+            el('option', {
+              value: o.value,
+              selected: o.value === queueState.submissionType,
+              text: o.label,
+            }),
+          ),
         ),
-      ),
-      el(
-        'select',
-        {
-          className: 'select',
-          'aria-label': 'Filtrar por origem do dado',
-          onChange: (e) => {
-            queueState.dataOrigin = e.target.value;
-            queueState.selectedId = null;
-            loadSubmissions();
+        el(
+          'select',
+          {
+            className: 'select',
+            'aria-label': 'Filtrar por origem do dado',
+            onChange: (e) => {
+              queueState.dataOrigin = e.target.value;
+              loadSubmissions();
+            },
           },
-        },
-        ORIGIN_FILTER_OPTIONS.map((o) =>
-          el('option', { value: o.value, selected: o.value === queueState.dataOrigin, text: o.label }),
+          ORIGIN_FILTER_OPTIONS.map((o) =>
+            el('option', {
+              value: o.value,
+              selected: o.value === queueState.dataOrigin,
+              text: o.label,
+            }),
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
 
-    const listSlot = el('div', { className: 'form-stack' });
-    const inspectorSlot = el('div', { style: 'margin-top:1rem;' });
-
+    const listSlot = el('div', { className: 'form-stack', style: 'gap:0.75rem;' });
     tabContentSlot.appendChild(filterRow);
     tabContentSlot.appendChild(listSlot);
-    tabContentSlot.appendChild(inspectorSlot);
-
-    async function loadInspector(id) {
-      clearNode(inspectorSlot);
-      inspectorSlot.appendChild(el('div', { className: 'skeleton', style: 'min-height:180px;' }));
-
-      try {
-        const { data: sub } = await api.get(`/admin/submissions/${id}`, { auth: true });
-        clearNode(inspectorSlot);
-
-        const payloadTextarea = el('textarea', {
-          className: 'textarea mono',
-          style: 'min-height:150px;',
-          text: JSON.stringify(sub.payload || {}, null, 2),
-        });
-        payloadTextarea.value = JSON.stringify(sub.payload || {}, null, 2);
-
-        // Quick Bento format controls when reviewing a 'moment' submission
-        let momentFormatPanel = null;
-        if (sub.submission_type === 'moment') {
-          const initialPayload = sub.payload || {};
-          const syncMomentFieldToJson = (fieldKey, fieldValue) => {
-            try {
-              const current = JSON.parse(payloadTextarea.value || '{}');
-              current[fieldKey] = fieldValue;
-              payloadTextarea.value = JSON.stringify(current, null, 2);
-            } catch {
-              // Keep textarea as-is if user is mid-edit with invalid JSON
-            }
-          };
-
-          const contentTypeSelect = el(
-            'select',
-            {
-              className: 'select',
-              onChange: (e) => syncMomentFieldToJson('content_type', e.target.value),
-            },
-            MOMENT_CONTENT_TYPE_OPTIONS.map((opt) =>
-              el('option', {
-                value: opt.value,
-                selected: opt.value === (initialPayload.content_type || 'reel'),
-                text: opt.label,
-              }),
-            ),
-          );
-
-          const cardSizeSelect = el(
-            'select',
-            {
-              className: 'select mono',
-              onChange: (e) => syncMomentFieldToJson('card_size', e.target.value),
-            },
-            MOMENT_CARD_SIZE_OPTIONS.map((opt) =>
-              el('option', {
-                value: opt.value,
-                selected: opt.value === (initialPayload.card_size || '9:16'),
-                text: opt.label,
-              }),
-            ),
-          );
-
-          const isLiveCheckbox = el('input', {
-            type: 'checkbox',
-            onChange: (e) => syncMomentFieldToJson('is_live', e.target.checked),
-          });
-          isLiveCheckbox.checked = Boolean(initialPayload.is_live);
-
-          momentFormatPanel = el(
-            'div',
-            { className: 'card form-stack', style: 'padding:0.85rem;background-color:#09090B;gap:0.65rem;' },
-            [
-              el('span', {
-                className: 'field__label',
-                text: 'Formato no Mosaico Bento (detectado automaticamente — editável antes de aprovar)',
-              }),
-              el('div', { className: 'form-grid-2' }, [
-                el('label', { className: 'field' }, [
-                  el('span', { className: 'field__label', text: 'Tipo de conteúdo (content_type)' }),
-                  contentTypeSelect,
-                ]),
-                el('label', { className: 'field' }, [
-                  el('span', { className: 'field__label', text: 'Proporção do card (card_size)' }),
-                  cardSizeSelect,
-                ]),
-              ]),
-              el(
-                'label',
-                { style: 'display:flex;align-items:center;gap:0.45rem;font-size:0.82rem;cursor:pointer;' },
-                [
-                  isLiveCheckbox,
-                  el('span', {
-                    text: 'Ativar como transmissão LIVE condicional no mosaico (is_live)',
-                  }),
-                ],
-              ),
-            ],
-          );
-        }
-
-        const notesInput = el('input', {
-          type: 'text',
-          className: 'input',
-          value: sub.reviewer_notes || '',
-          placeholder: 'Observação interna da curadoria (opcional)',
-        });
-
-        const targetIdInput = el('input', {
-          type: 'text',
-          className: 'input mono',
-          placeholder: 'UUID existente para atualizar em vez de criar novo (opcional)',
-        });
-
-        const rejectionSelect = el(
-          'select',
-          { className: 'select', 'aria-label': 'Motivo padronizado de rejeição' },
-          REJECTION_OPTIONS.map((code) =>
-            el('option', { value: code, text: getRejectionReasonLabel(code) }),
-          ),
-        );
-
-        const proofUrlSafe = safeUrl(sub.proof_url);
-        const signedProofSafe = safeUrl(sub.proof_image_signed_url);
-
-        const detailCard = el('div', { className: 'card submission-item' }, [
-          el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;' }, [
-            el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
-              el('span', { className: 'badge', text: getSubmissionTypeLabel(sub.submission_type) }),
-              createStatusBadge(sub.status),
-              el('span', { className: 'badge', text: `Origem: ${getDataOriginLabel(sub.data_origin)}` }),
-            ]),
-            el('button', {
-              type: 'button',
-              className: 'btn btn--secondary btn--sm',
-              text: 'Fechar revisão',
-              onClick: () => clearNode(inspectorSlot),
-            }),
-          ]),
-
-          el('div', { className: 'text-xs text-muted' }, [
-            el('span', { className: 'mono', text: `ID: ${sub.id} · Enviado em ${formatDateTime(sub.created_at)}` }),
-          ]),
-
-          sub.contributor_name || sub.contributor_contact
-            ? el('div', { className: 'card', style: 'padding:0.75rem;background-color:#09090B;' }, [
-                el('span', { className: 'text-xs text-subtle', text: 'Dados privados do colaborador (RN02)' }),
-                el('p', {
-                  className: 'text-sm',
-                  style: 'margin-top:0.2rem;',
-                  text: [sub.contributor_name, sub.contributor_contact].filter(Boolean).join(' · '),
-                }),
-              ])
-            : null,
-
-          el('div', { className: 'form-stack', style: 'gap:0.5rem;' }, [
-            el('span', { className: 'field__label', text: 'Comprovante / Prova enviada' }),
-            proofUrlSafe
-              ? el('a', {
-                  href: proofUrlSafe,
-                  target: '_blank',
-                  rel: 'noopener noreferrer',
-                  className: 'btn btn--secondary btn--sm',
-                  style: 'align-self:flex-start;',
-                  text: `Abrir link de prova: ${proofUrlSafe}`,
-                })
-              : null,
-            signedProofSafe
-              ? el('div', { className: 'form-stack', style: 'gap:0.4rem;' }, [
-                  el('span', {
-                    className: 'text-xs text-subtle',
-                    text: 'Print privado carregado via Signed URL temporária (expira em 5 min):',
-                  }),
-                  el('img', {
-                    src: signedProofSafe,
-                    alt: 'Print de prova enviado pelo colaborador',
-                    className: 'proof-preview-img',
-                  }),
-                ])
-              : null,
-          ]),
-
-          momentFormatPanel,
-
-          el('label', { className: 'field' }, [
-            el('span', { className: 'field__label', text: 'Payload JSON (editável para normalização antes de aprovar)' }),
-            payloadTextarea,
-          ]),
-
-          el('div', { className: 'form-grid-2' }, [
-            el('label', { className: 'field' }, [
-              el('span', { className: 'field__label', text: 'Observação do curador' }),
-              notesInput,
-            ]),
-            el('label', { className: 'field' }, [
-              el('span', { className: 'field__label', text: 'ID do registro alvo (opcional)' }),
-              targetIdInput,
-            ]),
-          ]),
-
-          sub.status === 'pending'
-            ? el('div', { className: 'form-stack', style: 'gap:0.75rem;padding-top:0.5rem;border-top:1px solid #242429;' }, [
-                el('div', { style: 'display:flex;flex-wrap:wrap;gap:0.5rem;' }, [
-                  el('button', {
-                    type: 'button',
-                    className: 'btn btn--secondary btn--sm',
-                    text: 'Salvar ajustes',
-                    onClick: async () => {
-                      let parsedPayload;
-                      try {
-                        parsedPayload = JSON.parse(payloadTextarea.value);
-                      } catch {
-                        showToast('JSON do payload inválido.', 'error');
-                        return;
-                      }
-                      try {
-                        await api.patch(
-                          `/admin/submissions/${sub.id}`,
-                          { payload: parsedPayload, reviewer_notes: notesInput.value.trim() || null },
-                          { auth: true },
-                        );
-                        showToast('Ajustes salvos na submissão.', 'success');
-                        loadSubmissions();
-                      } catch (err) {
-                        showToast(err.message, 'error');
-                      }
-                    },
-                  }),
-                  el('button', {
-                    type: 'button',
-                    className: 'btn btn--primary btn--sm',
-                    text: 'Aprovar e publicar',
-                    onClick: async () => {
-                      let parsedPayload;
-                      try {
-                        parsedPayload = JSON.parse(payloadTextarea.value);
-                      } catch {
-                        showToast('JSON do payload inválido.', 'error');
-                        return;
-                      }
-                      const body = {
-                        normalized_payload: parsedPayload,
-                        reviewer_notes: notesInput.value.trim() || null,
-                      };
-                      if (targetIdInput.value.trim()) {
-                        body.target_entity_id = targetIdInput.value.trim();
-                      }
-                      try {
-                        await api.post(`/admin/submissions/${sub.id}/approve`, body, { auth: true });
-                        showToast('Submissão aprovada e publicada no portal!', 'success');
-                        clearNode(inspectorSlot);
-                        await Promise.all([loadSubmissions(), refreshDashboardSummary()]);
-                      } catch (err) {
-                        showToast(err.message, 'error');
-                      }
-                    },
-                  }),
-                ]),
-                el('div', { style: 'display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;' }, [
-                  el('div', { style: 'flex:1;min-width:220px;' }, [rejectionSelect]),
-                  el('button', {
-                    type: 'button',
-                    className: 'btn btn--danger btn--sm',
-                    text: 'Rejeitar com motivo',
-                    onClick: async () => {
-                      try {
-                        await api.post(
-                          `/admin/submissions/${sub.id}/reject`,
-                          {
-                            rejection_reason: rejectionSelect.value,
-                            reviewer_notes: notesInput.value.trim() || null,
-                          },
-                          { auth: true },
-                        );
-                        showToast('Submissão rejeitada.', 'info');
-                        clearNode(inspectorSlot);
-                        await Promise.all([loadSubmissions(), refreshDashboardSummary()]);
-                      } catch (err) {
-                        showToast(err.message, 'error');
-                      }
-                    },
-                  }),
-                ]),
-              ])
-            : el('div', { className: 'text-xs text-muted' }, [
-                sub.rejection_reason
-                  ? el('span', { text: `Motivo da rejeição: ${getRejectionReasonLabel(sub.rejection_reason)}` })
-                  : el('span', { text: `Publicado como ${sub.published_entity_type || 'registro'} (${sub.published_entity_id || '—'})` }),
-              ]),
-        ]);
-
-        inspectorSlot.appendChild(detailCard);
-      } catch (error) {
-        clearNode(inspectorSlot);
-        showToast(error.message || 'Erro ao carregar detalhe da submissão.', 'error');
-      }
-    }
 
     async function loadSubmissions() {
       clearNode(listSlot);
-      listSlot.appendChild(el('div', { className: 'skeleton', style: 'min-height:90px;' }));
+      listSlot.appendChild(el('div', { className: 'skeleton', style: 'min-height:100px;' }));
 
       try {
         const { data } = await api.get('/admin/submissions', {
@@ -568,13 +315,13 @@ export async function renderAdminDashboardPage({ container, navigate }) {
 
         clearNode(listSlot);
         const items = data || [];
-
         if (items.length === 0) {
           listSlot.appendChild(
             el('div', { className: 'card empty-state' }, [
+              el('strong', { text: 'Nenhuma submissão encontrada para este filtro' }),
               el('p', {
                 className: 'text-sm text-muted',
-                text: 'Nenhuma submissão encontrada para os filtros selecionados.',
+                text: 'Novos envios da comunidade e capturas do Radar de Perfis aparecerão aqui como Pendentes.',
               }),
             ]),
           );
@@ -582,36 +329,60 @@ export async function renderAdminDashboardPage({ container, navigate }) {
         }
 
         for (const item of items) {
+          const summary = buildVisualSubmissionSummary(item);
+
           listSlot.appendChild(
-            el('div', { className: 'card submission-item' }, [
-              el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;' }, [
+            el('article', { className: 'card queue-card' }, [
+              el('div', { className: 'queue-card__top' }, [
                 el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
-                  el('span', { className: 'badge', text: getSubmissionTypeLabel(item.submission_type) }),
+                  el('span', { className: 'badge', text: getShortSubmissionTypeLabel(item.submission_type) }),
                   createStatusBadge(item.status),
-                  el('span', { className: 'badge', text: getDataOriginLabel(item.data_origin) }),
+                  el('span', { className: 'badge', text: getSubmissionOriginBadgeText(item) }),
                   item.has_proof_image
-                    ? el('span', { className: 'badge', text: 'Print privado' })
-                    : null,
-                  item.proof_url
-                    ? el('span', { className: 'badge', text: 'Link de prova' })
+                    ? el('span', { className: 'badge', text: 'Print anexado' })
                     : null,
                 ]),
-                el('span', { className: 'mono text-xs text-subtle', text: formatDateTime(item.created_at) }),
-              ]),
-              el('pre', {
-                className: 'submission-payload-pre',
-                text: JSON.stringify(item.payload || {}, null, 2),
-              }),
-              el('div', { style: 'display:flex;justify-content:flex-end;' }, [
-                el('button', {
-                  type: 'button',
-                  className: 'btn btn--secondary btn--sm',
-                  text: 'Inspecionar prova e revisar',
-                  onClick: () => {
-                    queueState.selectedId = item.id;
-                    loadInspector(item.id);
-                  },
+                el('span', {
+                  className: 'mono text-xs text-subtle',
+                  text: formatDateTime(item.created_at),
                 }),
+              ]),
+
+              el('div', { className: 'queue-card__body' }, [
+                summary.thumbUrl
+                  ? el('img', {
+                      src: summary.thumbUrl,
+                      alt: summary.headline,
+                      className: 'queue-card__thumb',
+                      loading: 'lazy',
+                    })
+                  : null,
+                el('div', { className: 'queue-card__text' }, [
+                  el('strong', { className: 'queue-card__title', text: summary.headline }),
+                  summary.metaLine
+                    ? el('span', { className: 'text-xs text-muted', text: summary.metaLine })
+                    : null,
+                  summary.excerpt
+                    ? el('p', { className: 'text-xs text-subtle queue-card__excerpt', text: summary.excerpt })
+                    : null,
+                ]),
+                el('div', { className: 'queue-card__action' }, [
+                  el('button', {
+                    type: 'button',
+                    className:
+                      item.status === 'pending'
+                        ? 'btn btn--primary btn--sm'
+                        : 'btn btn--secondary btn--sm',
+                    text: item.status === 'pending' ? 'Revisar e aprovar' : 'Ver detalhes',
+                    onClick: () =>
+                      openAdminApprovalModal(item.id, {
+                        onSaved: loadSubmissions,
+                        onResolved: async () => {
+                          await Promise.all([loadSubmissions(), refreshDashboardSummary()]);
+                        },
+                      }),
+                  }),
+                ]),
               ]),
             ]),
           );
@@ -631,6 +402,12 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     });
   }
 
+  async function renderRadarTab() {
+    await mountAdminRadarPanel(tabContentSlot, {
+      onQueueUpdated: refreshDashboardSummary,
+    });
+  }
+
   async function renderEditorialTab(initialSection = 'tournaments') {
     await mountAdminEditorialPanel(tabContentSlot, {
       initialSection,
@@ -645,6 +422,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     const defs = [
       { id: 'queue', label: 'Fila de Curadoria' },
       { id: 'moments', label: 'Vídeos publicados' },
+      { id: 'radar', label: 'Radar de Perfis' },
       { id: 'editorial', label: 'Gestão Editorial' },
     ];
     for (const def of defs) {
@@ -662,6 +440,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
             renderTabs();
             if (activeTab === 'queue') renderQueueTab();
             else if (activeTab === 'moments') renderPublishedMomentsTab();
+            else if (activeTab === 'radar') renderRadarTab();
             else renderEditorialTab();
           },
         }),

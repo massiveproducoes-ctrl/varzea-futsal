@@ -182,6 +182,21 @@ export function createMomentRepository(getClient = getSupabaseAdminClient) {
       return Boolean(data);
     },
 
+    async existsByExternalUrl(url) {
+      if (!url) return false;
+      const client = getClient();
+      const { data, error } = await client
+        .from('moments')
+        .select('id')
+        .eq('external_url', url)
+        .limit(1);
+
+      if (error) {
+        throw mapSupabaseError(error, 'Erro ao verificar duplicidade nos vídeos publicados.');
+      }
+      return Boolean(data && data.length > 0);
+    },
+
     async count() {
       const client = getClient();
       const { count, error } = await client
