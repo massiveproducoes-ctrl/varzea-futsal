@@ -6,7 +6,6 @@ import {
 import { api } from '../api/apiClient.js';
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { getCreatorRoleLabel, getInitials } from '../utils/formatters.js';
-import { createRegionFilter } from '../components/regionFilter.js';
 import { createMatchCard } from '../components/matchCard.js';
 import { createMomentCard, createPromoBentoCard } from '../components/momentCard.js';
 import { openMomentModal } from '../components/momentModal.js';
@@ -229,39 +228,23 @@ export async function renderHomePage({ container, searchParams }) {
         (m) => !m.is_live && m.content_type !== 'live' && m.content_type !== 'promo',
       );
 
-      // 1. Scoreboard Strip ("Jogos e Finais") — top bar right below navbar
-      const matchesSection = el('section', { className: 'section home-scoreboard-bar' }, [
-        el('div', { className: 'section-header' }, [
-          el('h2', { className: 'section-title', text: 'Jogos e Finais' }),
-          el('a', {
-            href: '/tournaments',
-            className: 'section-link',
-            dataset: { link: 'true' },
-            text: 'Ver torneios',
-          }),
-        ]),
-        createRegionFilter({
-          activeRegion: state.region,
-          onChange: (nextRegion) => {
-            if (nextRegion === state.region) return;
-            state.region = nextRegion;
-            syncQueryString();
-            loadAndRender();
-          },
-        }),
-        matches.length > 0
-          ? el(
-              'div',
-              { className: 'h-scroll' },
-              matches.map((match) => createMatchCard(match)),
-            )
-          : createEmptyState({
-              title: 'Nenhum jogo encontrado nesta região',
-              description: 'Envie resultados de torneios ou desafios avulsos com link ou print de prova.',
-              ctaLabel: 'Enviar resultado',
-              ctaHref: '/submit',
-            }),
-      ]);
+      // 1. Compact Scoreboard Strip — tucked directly below the navbar (no title or state chips)
+      const matchesSection = el(
+        'section',
+        {
+          className: 'section home-scoreboard-bar',
+          'aria-label': 'Jogos e finais',
+        },
+        [
+          matches.length > 0
+            ? el(
+                'div',
+                { className: 'h-scroll home-scoreboard-scroll' },
+                matches.map((match) => createMatchCard(match)),
+              )
+            : null,
+        ],
+      );
 
       // 2. Bento Mosaic (Main Fold)
       const bentoNodes = [];
@@ -294,16 +277,7 @@ export async function renderHomePage({ container, searchParams }) {
         if (promoEl) bentoNodes.push(promoEl);
       }
 
-      const bentoSection = el('section', { className: 'section home-bento-section' }, [
-        el('div', { className: 'section-header' }, [
-          el('h1', { className: 'section-title', text: 'Mosaico da Várzea' }),
-          el('a', {
-            href: '/submit',
-            className: 'btn btn--primary btn--sm',
-            dataset: { link: 'true' },
-            text: 'Enviar lance',
-          }),
-        ]),
+      const bentoToolbar = el('div', { className: 'home-bento-toolbar' }, [
         createCategoryChips({
           activeCategory: state.momentCategory,
           onChange: (nextCategory) => {
@@ -313,21 +287,35 @@ export async function renderHomePage({ container, searchParams }) {
             loadAndRender();
           },
         }),
-        visibleMoments.length > 0
-          ? el('div', { className: 'bento-grid' }, bentoNodes)
-          : createEmptyState({
-              title:
-                state.region === 'ALL' && state.momentCategory === 'all'
-                  ? 'Nenhum lance publicado ainda'
-                  : 'Nenhum vídeo encontrado para este filtro',
-              description:
-                state.region === 'ALL' && state.momentCategory === 'all'
-                  ? 'Envie o link de um lance da várzea com prova para estrear o mosaico!'
-                  : 'Ainda não temos lances nessa combinação de região e categoria. Envie o seu!',
-              ctaLabel: 'Enviar vídeo com prova',
-              ctaHref: '/submit',
-            }),
+        el('a', {
+          href: '/submit',
+          className: 'btn btn--primary btn--sm home-bento-toolbar__cta',
+          dataset: { link: 'true' },
+          text: 'Enviar lance',
+        }),
       ]);
+
+      const bentoSection = el(
+        'section',
+        { className: 'section home-bento-section', 'aria-label': 'Mosaico da Várzea' },
+        [
+          bentoToolbar,
+          visibleMoments.length > 0
+            ? el('div', { className: 'bento-grid' }, bentoNodes)
+            : createEmptyState({
+                title:
+                  state.region === 'ALL' && state.momentCategory === 'all'
+                    ? 'Nenhum lance publicado ainda'
+                    : 'Nenhum vídeo encontrado para este filtro',
+                description:
+                  state.region === 'ALL' && state.momentCategory === 'all'
+                    ? 'Envie o link de um lance da várzea com prova para estrear o mosaico!'
+                    : 'Ainda não temos lances nessa combinação de região e categoria. Envie o seu!',
+                ctaLabel: 'Enviar vídeo com prova',
+                ctaHref: '/submit',
+              }),
+        ],
+      );
 
       // 3. Visual Break Banner (Horizontal Partner / Ad Slot)
       const breakBanner = createBreakBanner(HOME_BREAK_BANNER);
