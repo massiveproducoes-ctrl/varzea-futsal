@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { createApiRouter } from './routes/index.js';
+import { errorMiddleware } from './middlewares/errorMiddleware.js';
 
 export function createApp() {
   const app = express();
@@ -33,6 +34,8 @@ export function createApp() {
       },
     });
   });
+
+  app.use(errorMiddleware);
 
   return app;
 }
