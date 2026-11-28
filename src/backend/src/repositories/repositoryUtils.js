@@ -75,5 +75,7 @@ export function mapSupabaseError(error, fallbackMessage = 'Erro ao acessar os da
     return AppError.notFound('Registro não encontrado.');
   }
 
-  return AppError.internal(fallbackMessage);
+  const internalError = AppError.internal(fallbackMessage);
+  internalError.cause = error;
+  return internalError;
 }

@@ -2,8 +2,11 @@ import multer from 'multer';
 import { ZodError } from 'zod';
 import { AppError } from '../constants/errors.js';
 
-export function errorMiddleware(err, _req, res, _next) {
+export function errorMiddleware(err, req, res, _next) {
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      console.error('[API ERROR]', req.method, req.originalUrl, err);
+    }
     const payload = {
       code: err.code,
       message: err.message,
@@ -53,6 +56,8 @@ export function errorMiddleware(err, _req, res, _next) {
       },
     });
   }
+
+  console.error('[API ERROR]', req.method, req.originalUrl, err);
 
   return res.status(500).json({
     error: {
