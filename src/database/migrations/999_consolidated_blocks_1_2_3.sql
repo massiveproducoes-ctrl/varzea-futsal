@@ -1,8 +1,11 @@
 -- ============================================================================
--- CONSOLIDATED MIGRATION: BLOCOS 1, 2 e 3 (Idempotent & Non-Destructive)
+-- CONSOLIDATED MIGRATION: BLOCOS 1, 2, 3 + HARDENING + QUICK WINS
+-- (Idempotent & Non-Destructive)
 --   - Bloco 1 (006): Safe Profile Radar (monitored_profiles)
 --   - Bloco 2 (007): Social Repost Kit (moments.social_caption)
 --   - Bloco 3 (008): Tournaments Expansion, Standings & Documentary Archives
+--   - Bloco 4 (009): Canonical URL Dedup Index & tournament-archives Bucket
+--   - Bloco 5 (010): Engagement Quick Wins (moments.reactions + atomic RPC)
 -- Safe to run once in Supabase SQL Editor — preserves all existing data.
 -- ============================================================================
 
@@ -130,3 +133,156 @@ ALTER TABLE public.moments
 
 ALTER TABLE public.matches
   ADD COLUMN IF NOT EXISTS tournament_id UUID REFERENCES public.tournaments(id) ON DELETE SET NULL;
+
+-- ----------------------------------------------------------------------------
+-- BLOCO 4 (009): Dedup URL Canônica + Bucket tournament-archives
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.submissions
+  ADD COLUMN IF NOT EXISTS source_url_canonical TEXT;
+
+UPDATE public.submissions
+SET source_url_canonical = NULLIF(
+  regexp_replace(
+    regexp_replace(
+      lower(trim(COALESCE(NULLIF(trim(payload->>'external_url'), ''), NULLIF(trim(proof_url), '')))),
+      '[?#].*$',
+      ''
+    ),
+    '/+$',
+    ''
+  ),
+  ''
+)
+WHERE source_url_canonical IS NULL
+  AND COALESCE(NULLIF(trim(payload->>'external_url'), ''), NULLIF(trim(proof_url), '')) IS NOT NULL;
+
+DO $$
+DECLARE
+  v_dup_count INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO v_dup_count
+  FROM (
+    SELECT source_url_canonical
+    FROM public.submissions
+    WHERE source_url_canonical IS NOT NULL
+    GROUP BY source_url_canonical
+    HAVING COUNT(*) > 1
+  ) dup;
+
+  IF v_dup_count = 0 THEN
+    EXECUTE 'CREATE UNIQUE INDEX IF NOT EXISTS uq_submissions_source_url_canonical ON public.submissions (source_url_canonical) WHERE source_url_canonical IS NOT NULL';
+  ELSE
+    RAISE NOTICE 'submissions possui % URL(s) canônica(s) duplicada(s); criando índice não-único idx_submissions_source_url_canonical.', v_dup_count;
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_submissions_source_url_canonical ON public.submissions (source_url_canonical) WHERE source_url_canonical IS NOT NULL';
+  END IF;
+END $$;
+
+ALTER TABLE public.moments
+  ADD COLUMN IF NOT EXISTS source_url_canonical TEXT;
+
+UPDATE public.moments
+SET source_url_canonical = NULLIF(
+  regexp_replace(
+    regexp_replace(
+      lower(trim(external_url)),
+      '[?#].*$',
+      ''
+    ),
+    '/+$',
+    ''
+  ),
+  ''
+)
+WHERE source_url_canonical IS NULL
+  AND external_url IS NOT NULL
+  AND trim(external_url) <> '';
+
+DO $$
+DECLARE
+  v_dup_count INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO v_dup_count
+  FROM (
+    SELECT source_url_canonical
+    FROM public.moments
+    WHERE source_url_canonical IS NOT NULL
+    GROUP BY source_url_canonical
+    HAVING COUNT(*) > 1
+  ) dup;
+
+  IF v_dup_count = 0 THEN
+    EXECUTE 'CREATE UNIQUE INDEX IF NOT EXISTS uq_moments_source_url_canonical ON public.moments (source_url_canonical) WHERE source_url_canonical IS NOT NULL';
+  ELSE
+    RAISE NOTICE 'moments possui % URL(s) canônica(s) duplicada(s); criando índice não-único idx_moments_source_url_canonical.', v_dup_count;
+    EXECUTE 'CREATE INDEX IF NOT EXISTS idx_moments_source_url_canonical ON public.moments (source_url_canonical) WHERE source_url_canonical IS NOT NULL';
+  END IF;
+END $$;
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'tournament-archives',
+  'tournament-archives',
+  TRUE,
+  10485760,
+  ARRAY['image/png', 'image/jpeg', 'image/webp', 'application/pdf']
+)
+ON CONFLICT (id) DO NOTHING;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'storage'
+      AND tablename = 'objects'
+      AND policyname = 'public_read_tournament_archives_bucket'
+  ) THEN
+    CREATE POLICY "public_read_tournament_archives_bucket"
+      ON storage.objects
+      FOR SELECT
+      USING (bucket_id = 'tournament-archives');
+  END IF;
+END $$;
+
+-- ----------------------------------------------------------------------------
+-- BLOCO 5 (010): Reações Rápidas em Lances (Quick Wins)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.moments
+  ADD COLUMN IF NOT EXISTS reactions JSONB NOT NULL DEFAULT '{"brabo":0,"absurdo":0,"respeito":0}'::jsonb;
+
+CREATE OR REPLACE FUNCTION public.increment_moment_reaction(
+  p_moment_id UUID,
+  p_kind TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_reactions JSONB;
+BEGIN
+  IF p_kind NOT IN ('brabo', 'absurdo', 'respeito') THEN
+    RAISE EXCEPTION 'Tipo de reação inválido: %. Use brabo, absurdo ou respeito.', p_kind
+      USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE public.moments
+  SET reactions = jsonb_set(
+    COALESCE(reactions, '{"brabo":0,"absurdo":0,"respeito":0}'::jsonb),
+    ARRAY[p_kind],
+    to_jsonb(COALESCE((reactions->>p_kind)::INTEGER, 0) + 1),
+    TRUE
+  )
+  WHERE id = p_moment_id
+  RETURNING reactions INTO v_reactions;
+
+  RETURN v_reactions;
+END;
+$$;
+
+-- VERIFY:
+-- SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('monitored_profiles', 'tournament_standings', 'tournament_archives');
+-- SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'moments' AND column_name IN ('social_caption', 'source_url_canonical', 'reactions');
+-- SELECT id, public, file_size_limit FROM storage.buckets WHERE id = 'tournament-archives';
+-- SELECT proname FROM pg_proc WHERE proname = 'increment_moment_reaction';
