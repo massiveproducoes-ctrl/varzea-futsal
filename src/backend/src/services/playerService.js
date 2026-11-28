@@ -91,6 +91,29 @@ export function createPlayerService({
         moments: momentsResult.items || [],
       };
     },
+
+    async createPlayer(payload) {
+      return playerRepository.create({
+        ...payload,
+        data_origin: 'manual_curation',
+      });
+    },
+
+    async updatePlayer(id, payload) {
+      const updated = await playerRepository.update(id, payload);
+      if (!updated) {
+        throw AppError.notFound('Jogador não encontrado.');
+      }
+      return updated;
+    },
+
+    async deletePlayer(id) {
+      const removed = await playerRepository.remove(id);
+      if (!removed) {
+        throw AppError.notFound('Jogador não encontrado.');
+      }
+      return true;
+    },
   };
 }
 

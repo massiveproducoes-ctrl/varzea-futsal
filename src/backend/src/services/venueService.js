@@ -48,6 +48,29 @@ export function createVenueService({
         matches: matchesResult.items || [],
       };
     },
+
+    async createVenue(payload) {
+      return venueRepository.create({
+        ...payload,
+        data_origin: 'manual_curation',
+      });
+    },
+
+    async updateVenue(id, payload) {
+      const updated = await venueRepository.update(id, payload);
+      if (!updated) {
+        throw AppError.notFound('Ginásio não encontrado.');
+      }
+      return updated;
+    },
+
+    async deleteVenue(id) {
+      const removed = await venueRepository.remove(id);
+      if (!removed) {
+        throw AppError.notFound('Ginásio não encontrado.');
+      }
+      return true;
+    },
   };
 }
 

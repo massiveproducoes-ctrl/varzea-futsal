@@ -122,6 +122,74 @@ export function createMomentService({
       }
       return moment;
     },
+
+    async listAdminMoments({
+      category = 'all',
+      region = 'ALL',
+      creatorId = null,
+      tournamentId = null,
+      matchId = null,
+      playerId = null,
+      page = 1,
+      limit = 24,
+    } = {}) {
+      const stateCodes = getStatesForRegionFilter(region);
+      const { items, total } = await momentRepository.findMany({
+        category,
+        stateCodes,
+        creatorId,
+        tournamentId,
+        matchId,
+        playerId,
+        onlyAvailable: false,
+        page,
+        limit,
+      });
+
+      return {
+        items,
+        meta: {
+          pagination: {
+            page: Number(page) || 1,
+            limit: Number(limit) || 24,
+            total,
+          },
+        },
+      };
+    },
+
+    async createMoment(payload) {
+      const resolved = resolveVideoEmbed(payload.external_url);
+      return momentRepository.create({
+        ...payload,
+        platform: resolved.platform,
+        embed_url: resolved.embed_url,
+        data_origin: 'manual_curation',
+      });
+    },
+
+    async updateMoment(id, payload) {
+      const updateData = { ...payload };
+      if (payload.external_url) {
+        const resolved = resolveVideoEmbed(payload.external_url);
+        updateData.platform = resolved.platform;
+        updateData.embed_url = resolved.embed_url;
+      }
+
+      const updated = await momentRepository.update(id, updateData);
+      if (!updated) {
+        throw AppError.notFound('Vídeo não encontrado.');
+      }
+      return updated;
+    },
+
+    async deleteMoment(id) {
+      const removed = await momentRepository.remove(id);
+      if (!removed) {
+        throw AppError.notFound('Vídeo não encontrado.');
+      }
+      return true;
+    },
   };
 }
 

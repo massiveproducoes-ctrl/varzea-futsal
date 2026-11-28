@@ -13,6 +13,14 @@ import { createSubmissionRoutes } from './submissionRoutes.js';
 import { createAdminAuthRoutes } from './admin/adminAuthRoutes.js';
 import { createAdminDashboardRoutes } from './admin/adminDashboardRoutes.js';
 import { createAdminSubmissionRoutes } from './admin/adminSubmissionRoutes.js';
+import { createAdminTournamentRoutes } from './admin/adminTournamentRoutes.js';
+import { createAdminTeamRoutes } from './admin/adminTeamRoutes.js';
+import { createAdminMatchRoutes } from './admin/adminMatchRoutes.js';
+import { createAdminPlayerRoutes } from './admin/adminPlayerRoutes.js';
+import { createAdminCreatorRoutes } from './admin/adminCreatorRoutes.js';
+import { createAdminVenueRoutes } from './admin/adminVenueRoutes.js';
+import { createAdminMomentRoutes } from './admin/adminMomentRoutes.js';
+import { createAdminMediaRoutes } from './admin/adminMediaRoutes.js';
 
 export function createApiRouter({ services = {}, middlewares = {} } = {}) {
   const router = Router();
@@ -21,6 +29,7 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
   const authMiddleware =
     middlewares.authMiddleware || createAuthMiddleware(resolvedAdminAuthService);
 
+  // Public routes (RN01)
   router.use('/health', createHealthRoutes());
   router.use('/home', createHomeRoutes(services.homeService));
   router.use('/tournaments', createTournamentRoutes(services.tournamentService));
@@ -36,7 +45,7 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     }),
   );
 
-  // Admin routes (C05, D05)
+  // Admin routes (C05, D05, RF11, RF12)
   router.use(
     '/admin/auth',
     createAdminAuthRoutes({
@@ -55,6 +64,62 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     '/admin/submissions',
     createAdminSubmissionRoutes({
       submissionService: services.submissionService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/tournaments',
+    createAdminTournamentRoutes({
+      tournamentService: services.tournamentService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/teams',
+    createAdminTeamRoutes({
+      teamService: services.teamService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/matches',
+    createAdminMatchRoutes({
+      matchService: services.matchService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/players',
+    createAdminPlayerRoutes({
+      playerService: services.playerService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/creators',
+    createAdminCreatorRoutes({
+      creatorService: services.creatorService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/venues',
+    createAdminVenueRoutes({
+      venueService: services.venueService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/moments',
+    createAdminMomentRoutes({
+      momentService: services.momentService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/media',
+    createAdminMediaRoutes({
+      mediaService: services.mediaService,
       authMiddleware,
     }),
   );

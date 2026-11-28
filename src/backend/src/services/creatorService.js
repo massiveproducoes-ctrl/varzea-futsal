@@ -60,6 +60,29 @@ export function createCreatorService({
         moments: momentsResult.items || [],
       };
     },
+
+    async createCreator(payload) {
+      return creatorRepository.create({
+        ...payload,
+        data_origin: 'manual_curation',
+      });
+    },
+
+    async updateCreator(id, payload) {
+      const updated = await creatorRepository.update(id, payload);
+      if (!updated) {
+        throw AppError.notFound('Criador ou canal não encontrado.');
+      }
+      return updated;
+    },
+
+    async deleteCreator(id) {
+      const removed = await creatorRepository.remove(id);
+      if (!removed) {
+        throw AppError.notFound('Criador ou canal não encontrado.');
+      }
+      return true;
+    },
   };
 }
 
