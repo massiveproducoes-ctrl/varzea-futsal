@@ -1,6 +1,11 @@
 export const PORTAL_NAME = 'Varzea Futsal';
 export const PORTAL_SHORT_MARK = 'VF';
 
+export const SITE_URL =
+  (typeof window !== 'undefined' &&
+    (window.__APP_CONFIG__?.SITE_URL || window.location?.origin)) ||
+  'https://varzeafutsal.pages.dev';
+
 // Link configurável do Grupo Oficial (WhatsApp ou Telegram) exibido no toast após curtir e no modal
 export const OFFICIAL_GROUP_URL =
   (typeof window !== 'undefined' && window.__APP_CONFIG__?.OFFICIAL_GROUP_URL) ||

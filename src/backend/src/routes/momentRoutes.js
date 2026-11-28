@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AppError } from '../constants/errors.js';
 import { createRateLimitMiddleware } from '../middlewares/rateLimitMiddleware.js';
 import { momentService as defaultMomentService } from '../services/momentService.js';
 import {
@@ -6,7 +7,10 @@ import {
   parseQuery,
   uuidParamSchema,
 } from '../validators/commonValidators.js';
-import { listMomentsQuerySchema } from '../validators/momentValidators.js';
+import {
+  listMomentsQuerySchema,
+  reactMomentSchema,
+} from '../validators/momentValidators.js';
 
 export function createMomentRoutes(
   momentService = defaultMomentService,
@@ -46,6 +50,22 @@ export function createMomentRoutes(
     try {
       const { id } = parseParams(uuidParamSchema, req.params);
       const data = await momentService.likeMoment(id);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/react', resolvedLikeLimiter, async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const parsed = reactMomentSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        throw AppError.badRequest(
+          parsed.error.issues[0]?.message || 'Reação inválida. Use brabo, absurdo ou respeito.',
+        );
+      }
+      const data = await momentService.reactToMoment(id, parsed.data.kind);
       res.status(200).json({ data });
     } catch (error) {
       next(error);

@@ -169,6 +169,63 @@ export function createMomentRepository(getClient = getSupabaseAdminClient) {
       return updated || null;
     },
 
+    async incrementReaction(id, kind) {
+      const client = getClient();
+      const defaultReactions = { brabo: 0, absurdo: 0, respeito: 0 };
+
+      if (typeof client.rpc === 'function') {
+        const { data, error } = await client.rpc('increment_moment_reaction', {
+          p_moment_id: id,
+          p_kind: kind,
+        });
+
+        if (!error) {
+          if (!data) return null;
+          const reactions =
+            typeof data === 'object' && !Array.isArray(data)
+              ? { ...defaultReactions, ...data }
+              : Array.isArray(data) && data[0]
+                ? { ...defaultReactions, ...(data[0].reactions || data[0]) }
+                : null;
+          return reactions ? { id, reactions } : null;
+        }
+
+        if (error.code !== 'PGRST202' && error.code !== '42883') {
+          throw mapSupabaseError(error, 'Erro ao registrar reação no vídeo.');
+        }
+      }
+
+      const { data: existing, error: fetchError } = await client
+        .from('moments')
+        .select('id, reactions')
+        .eq('id', id)
+        .eq('is_available', true)
+        .maybeSingle();
+
+      if (fetchError) {
+        throw mapSupabaseError(fetchError, 'Erro ao buscar vídeo para reagir.');
+      }
+      if (!existing) {
+        return null;
+      }
+
+      const current = { ...defaultReactions, ...(existing.reactions || {}) };
+      current[kind] = (Number(current[kind]) || 0) + 1;
+
+      const { data: updated, error: updateError } = await client
+        .from('moments')
+        .update({ reactions: current })
+        .eq('id', id)
+        .select('id, reactions')
+        .maybeSingle();
+
+      if (updateError) {
+        throw mapSupabaseError(updateError, 'Erro ao registrar reação no vídeo.');
+      }
+
+      return updated || { id, reactions: current };
+    },
+
     async remove(id) {
       const client = getClient();
       const { data, error } = await client

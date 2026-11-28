@@ -1,9 +1,11 @@
 import { clearNode, el, safeUrl } from '../utils/dom.js';
+import { recordAction } from '../utils/fanProgress.js';
 import {
   TOURNAMENT_ARCHIVE_DOC_TYPE_LABELS_PT_BR,
   getArchiveDocTypeLabel,
 } from '../utils/formatters.js';
 import { createEmptyState } from './emptyState.js';
+import { closeModal, openModal } from './modalHost.js';
 
 const FILTER_CHIPS = Object.freeze([
   { id: 'all', label: 'Todos' },
@@ -14,114 +16,90 @@ const FILTER_CHIPS = Object.freeze([
 ]);
 
 export function openArchiveLightbox(doc, { onOpen = null } = {}) {
-  const root = document.getElementById('modal-root');
-  if (!root || !doc) return;
+  if (!doc) return;
 
+  recordAction('view_archive');
   if (typeof onOpen === 'function') {
     onOpen(doc);
   }
 
-  const close = () => {
-    document.removeEventListener('keydown', onKeyDown);
-    clearNode(root);
-  };
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape') close();
-  };
-  document.addEventListener('keydown', onKeyDown);
-
   const mediaHref = safeUrl(doc.media_url);
   const isPdf = mediaHref && /\.pdf(\?|$)/i.test(mediaHref);
 
-  const sheet = el(
-    'div',
-    {
-      className: 'admin-modal__sheet archive-zoom-sheet',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-label': doc.title || 'Documento do acervo histórico',
-    },
-    [
-      el('div', { className: 'admin-modal__header' }, [
-        el('div', { style: 'display:flex;flex-direction:column;gap:0.25rem;min-width:0;' }, [
-          el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;' }, [
-            el('span', { className: 'badge badge--live', text: getArchiveDocTypeLabel(doc.doc_type) }),
-            doc.recorded_year
-              ? el('span', { className: 'badge mono', text: String(doc.recorded_year) })
-              : null,
-          ]),
-          el('h3', { style: 'font-size:1.05rem;', text: doc.title }),
-        ]),
-        el('button', {
-          type: 'button',
-          className: 'btn btn--secondary btn--sm',
-          text: '✕',
-          'aria-label': 'Fechar leitor',
-          onClick: close,
-        }),
-      ]),
-      el('div', { className: 'admin-modal__body form-stack' }, [
-        mediaHref && !isPdf
-          ? el('div', { className: 'archive-zoom-media' }, [
-              el('img', {
-                src: mediaHref,
-                alt: doc.title,
-                className: 'archive-zoom-media__img',
-              }),
-            ])
-          : null,
-        doc.source_credit
-          ? el('div', { className: 'card', style: 'padding:0.75rem;background-color:#09090B;' }, [
-              el('span', { className: 'text-xs text-subtle', text: 'Fonte / Crédito documental' }),
-              el('p', { className: 'text-sm', style: 'margin-top:0.2rem;', text: doc.source_credit }),
-            ])
-          : null,
-        doc.notes
-          ? el('div', { className: 'card', style: 'padding:0.9rem;background-color:#09090B;' }, [
-              el('span', { className: 'text-xs text-subtle', text: 'Transcrição & Contexto Histórico' }),
-              el('p', {
-                className: 'text-sm',
-                style: 'margin-top:0.35rem;white-space:pre-line;line-height:1.55;',
-                text: doc.notes,
-              }),
-            ])
+  const header = el('div', { className: 'admin-modal__header' }, [
+    el('div', { style: 'display:flex;flex-direction:column;gap:0.25rem;min-width:0;' }, [
+      el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;' }, [
+        el('span', { className: 'badge badge--live', text: getArchiveDocTypeLabel(doc.doc_type) }),
+        doc.recorded_year
+          ? el('span', { className: 'badge mono', text: String(doc.recorded_year) })
           : null,
       ]),
-      el('div', { className: 'admin-modal__footer' }, [
-        el('div', { className: 'admin-modal__footer-primary' }, [
-          mediaHref
-            ? el('a', {
-                href: mediaHref,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                className: 'btn btn--primary btn--sm',
-                text: isPdf ? 'Abrir PDF em alta resolução ↗' : 'Abrir imagem original ↗',
-              })
-            : null,
-          el('button', {
-            type: 'button',
-            className: 'btn btn--secondary btn--sm',
-            text: 'Fechar',
-            onClick: close,
+      el('h3', { style: 'font-size:1.05rem;', text: doc.title }),
+    ]),
+    el('button', {
+      type: 'button',
+      className: 'btn btn--secondary btn--sm',
+      text: '✕',
+      'aria-label': 'Fechar leitor',
+      onClick: () => closeModal(),
+    }),
+  ]);
+
+  const body = el('div', { className: 'admin-modal__body form-stack' }, [
+    mediaHref && !isPdf
+      ? el('div', { className: 'archive-zoom-media' }, [
+          el('img', {
+            src: mediaHref,
+            alt: doc.title,
+            className: 'archive-zoom-media__img',
           }),
-        ]),
-      ]),
-    ],
-  );
+        ])
+      : null,
+    doc.source_credit
+      ? el('div', { className: 'card', style: 'padding:0.75rem;background-color:#09090B;' }, [
+          el('span', { className: 'text-xs text-subtle', text: 'Fonte / Crédito documental' }),
+          el('p', { className: 'text-sm', style: 'margin-top:0.2rem;', text: doc.source_credit }),
+        ])
+      : null,
+    doc.notes
+      ? el('div', { className: 'card', style: 'padding:0.9rem;background-color:#09090B;' }, [
+          el('span', { className: 'text-xs text-subtle', text: 'Transcrição & Contexto Histórico' }),
+          el('p', {
+            className: 'text-sm',
+            style: 'margin-top:0.35rem;white-space:pre-line;line-height:1.55;',
+            text: doc.notes,
+          }),
+        ])
+      : null,
+  ]);
 
-  const backdrop = el(
-    'div',
-    {
-      className: 'modal-backdrop',
-      onClick: (e) => {
-        if (e.target === backdrop) close();
-      },
-    },
-    [sheet],
-  );
+  const footer = el('div', { className: 'admin-modal__footer' }, [
+    el('div', { className: 'admin-modal__footer-primary' }, [
+      mediaHref
+        ? el('a', {
+            href: mediaHref,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            className: 'btn btn--primary btn--sm',
+            text: isPdf ? 'Abrir PDF em alta resolução ↗' : 'Abrir imagem original ↗',
+          })
+        : null,
+      el('button', {
+        type: 'button',
+        className: 'btn btn--secondary btn--sm',
+        text: 'Fechar',
+        onClick: () => closeModal(),
+      }),
+    ]),
+  ]);
 
-  clearNode(root);
-  root.appendChild(backdrop);
+  openModal({
+    id: `archive-${doc.id || 'doc'}`,
+    variant: 'center',
+    ariaLabel: doc.title || 'Documento do acervo histórico',
+    sheetClassName: 'archive-zoom-sheet',
+    content: [header, body, footer],
+  });
 }
 
 export function createArchiveGallery(

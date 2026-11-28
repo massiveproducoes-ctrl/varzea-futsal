@@ -2,6 +2,7 @@ import { MOMENT_CATEGORIES } from '../constants/domain.js';
 import { AppError } from '../constants/errors.js';
 import { getStatesForRegionFilter } from '../constants/regions.js';
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
+import { computeHotFlags } from './engagementScoring.js';
 
 const CATEGORY_SET = new Set(MOMENT_CATEGORIES);
 
@@ -162,7 +163,7 @@ export function createMomentService({
       });
 
       return {
-        items,
+        items: computeHotFlags(items || []),
         meta: {
           pagination: {
             page: Number(page) || 1,
@@ -205,7 +206,7 @@ export function createMomentService({
       });
 
       return {
-        items,
+        items: computeHotFlags(items || []),
         meta: {
           pagination: {
             page: Number(page) || 1,
@@ -224,6 +225,23 @@ export function createMomentService({
       return {
         id: updated.id,
         likes_count: Number(updated.likes_count) || 0,
+      };
+    },
+
+    async reactToMoment(id, kind) {
+      const updated = await momentRepository.incrementReaction(id, kind);
+      if (!updated) {
+        throw AppError.notFound('Vídeo não encontrado.');
+      }
+      const reactions = {
+        brabo: Number(updated.reactions?.brabo) || 0,
+        absurdo: Number(updated.reactions?.absurdo) || 0,
+        respeito: Number(updated.reactions?.respeito) || 0,
+      };
+      return {
+        id: updated.id || id,
+        kind,
+        reactions,
       };
     },
 

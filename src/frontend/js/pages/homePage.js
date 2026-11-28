@@ -3,14 +3,17 @@ import {
   HOME_BREAK_BANNER,
   MOMENT_CATEGORY_OPTIONS,
 } from '../config.js';
-import { api } from '../api/apiClient.js';
+import { api, getMoment } from '../api/apiClient.js';
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { getCreatorRoleLabel, getInitials } from '../utils/formatters.js';
 import { createMatchCard } from '../components/matchCard.js';
 import { createMomentCard, createPromoBentoCard } from '../components/momentCard.js';
 import { openMomentModal } from '../components/momentModal.js';
+import { openSubmitModal } from '../components/submitModal.js';
 import { createEmptyState } from '../components/emptyState.js';
 import { showToast } from '../components/toast.js';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function createCreatorSpotlightCard(creator) {
   const avatarSrc = safeUrl(creator.avatar_url);
@@ -287,11 +290,11 @@ export async function renderHomePage({ container, searchParams }) {
             loadAndRender();
           },
         }),
-        el('a', {
-          href: '/submit',
+        el('button', {
+          type: 'button',
           className: 'btn btn--primary btn--sm home-bento-toolbar__cta',
-          dataset: { link: 'true' },
           text: 'Enviar lance',
+          onClick: () => openSubmitModal({ type: 'moment' }),
         }),
       ]);
 
@@ -353,14 +356,30 @@ export async function renderHomePage({ container, searchParams }) {
       // Play Bento video loops strictly when visible in the viewport
       activeVideoObserver = observeBentoVideoLoops(bentoSection);
 
-      // Deep-link support for shared moment links (/?moment=<id>)
+      // Deep-link support for shared moment links (/?moment=<uuid>)
       if (state.deepLinkMomentId) {
-        const target = modalPlaylist.find(
-          (item) => String(item.id) === String(state.deepLinkMomentId),
-        );
+        const requestedId = String(state.deepLinkMomentId).trim();
         state.deepLinkMomentId = null;
-        if (target) {
-          openMomentModal(target, { moments: modalPlaylist });
+        if (!UUID_REGEX.test(requestedId)) {
+          showToast('Lance não encontrado', 'error', 3500);
+        } else {
+          const target = modalPlaylist.find((item) => String(item.id) === requestedId);
+          if (target) {
+            openMomentModal(target, { moments: modalPlaylist });
+          } else {
+            try {
+              const { data: fetchedMoment } = await getMoment(requestedId);
+              if (fetchedMoment) {
+                openMomentModal(fetchedMoment, {
+                  moments: [fetchedMoment, ...modalPlaylist],
+                });
+              } else {
+                showToast('Lance não encontrado', 'error', 3500);
+              }
+            } catch {
+              showToast('Lance não encontrado', 'error', 3500);
+            }
+          }
         }
       }
     } catch (error) {

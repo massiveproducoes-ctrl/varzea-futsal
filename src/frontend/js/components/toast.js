@@ -4,8 +4,9 @@ export function showToast(
   message,
   type = 'info',
   durationMs = 4000,
-  { actionLabel = null, actionHref = null } = {},
+  { actionLabel = null, actionHref = null, actionOnClick = null } = {},
 ) {
+  if (typeof document === 'undefined') return;
   const root = document.getElementById('toast-root');
   if (!root) return;
 
@@ -16,12 +17,28 @@ export function showToast(
         ? 'toast--success'
         : type === 'invite'
           ? 'toast--invite'
-          : '';
+          : type === 'celebrate'
+            ? 'toast--celebrate'
+            : '';
 
   const safeActionHref = safeUrl(actionHref);
   const children = [el('span', { className: 'toast__message', text: message })];
 
-  if (actionLabel && safeActionHref) {
+  if (actionLabel && typeof actionOnClick === 'function') {
+    children.push(
+      el('div', { className: 'toast__actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--primary btn--sm',
+          text: actionLabel,
+          onClick: () => {
+            actionOnClick();
+            toastNode.remove();
+          },
+        }),
+      ]),
+    );
+  } else if (actionLabel && safeActionHref) {
     children.push(
       el('div', { className: 'toast__actions' }, [
         el('a', {

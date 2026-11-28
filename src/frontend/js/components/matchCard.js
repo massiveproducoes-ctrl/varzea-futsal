@@ -5,6 +5,7 @@ import {
   getMatchStageLabel,
   getMatchStatusLabel,
 } from '../utils/formatters.js';
+import { openMatchQuickModal } from './matchQuickModal.js';
 
 function createTeamBadge(team) {
   const badgeSrc = safeUrl(team?.badge_url);
@@ -78,6 +79,19 @@ export function createMatchCard(
       href: `/matches/${match.id}`,
       className: cardClasses,
       dataset: { link: 'true' },
+      onClick: (event) => {
+        if (
+          event.button === 0 &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openMatchQuickModal(match);
+        }
+      },
     },
     [
       el('div', { className: 'match-card__meta' }, [

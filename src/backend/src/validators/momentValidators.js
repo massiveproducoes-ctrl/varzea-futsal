@@ -122,3 +122,13 @@ export const regeneratePreviewSchema = z.object({
     .max(600, 'O segundo inicial deve ser no máximo 600 segundos.')
     .optional(),
 });
+
+export const MOMENT_REACTION_KINDS = Object.freeze(['brabo', 'absurdo', 'respeito']);
+
+export const reactMomentSchema = z.object({
+  kind: z.enum(MOMENT_REACTION_KINDS, {
+    errorMap: () => ({
+      message: 'Reação inválida. Use brabo, absurdo ou respeito.',
+    }),
+  }),
+});

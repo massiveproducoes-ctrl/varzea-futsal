@@ -5,6 +5,20 @@ import {
   OFFICIAL_GROUP_URL,
 } from '../config.js';
 import { showToast } from '../components/toast.js';
+import { recordAction } from './fanProgress.js';
+import {
+  buildMomentShareUrl,
+  buildWhatsAppText,
+  copyToClipboard,
+  openWhatsAppShare,
+} from './share.js';
+
+export {
+  buildMomentShareUrl,
+  buildWhatsAppText,
+  copyToClipboard,
+  openWhatsAppShare,
+};
 
 const LIKED_STORAGE_KEY = 'vf_liked_moments';
 const GROUP_INVITE_SESSION_KEY = 'vf_group_invite_shown';
@@ -94,6 +108,7 @@ export async function likeMomentAction(moment) {
   const optimisticCount = (Number(moment.likes_count) || 0) + 1;
   moment.likes_count = optimisticCount;
   broadcastLikeUpdate(id, optimisticCount, true);
+  recordAction('like');
   maybeShowOfficialGroupInvite();
 
   try {
@@ -113,14 +128,9 @@ export async function likeMomentAction(moment) {
 export async function shareMomentAction(moment) {
   if (!moment) return;
 
-  const shareUrl =
-    typeof window !== 'undefined' && moment.id
-      ? `${window.location.origin}/?moment=${encodeURIComponent(moment.id)}`
-      : moment.external_url || '';
-
+  const shareUrl = buildMomentShareUrl(moment);
   const shareTitle = moment.title || 'Lance no Varzea Futsal';
 
-  // Use native mobile share sheet when supported on coarse pointers / mobile devices
   const isCoarsePointer =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -129,37 +139,15 @@ export async function shareMomentAction(moment) {
   if (isCoarsePointer && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       await navigator.share({ title: shareTitle, url: shareUrl });
+      recordAction('share');
       return;
     } catch (err) {
       if (err?.name === 'AbortError') return;
     }
   }
 
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(shareUrl);
-      showToast('Link copiado!', 'success', 2500);
-      return;
-    }
-  } catch {
-    // Fall through to legacy textarea copy
-  }
-
-  if (typeof document !== 'undefined') {
-    const tempInput = document.createElement('textarea');
-    tempInput.value = shareUrl;
-    tempInput.setAttribute('readonly', '');
-    tempInput.style.position = 'fixed';
-    tempInput.style.opacity = '0';
-    document.body.appendChild(tempInput);
-    tempInput.select();
-    try {
-      document.execCommand('copy');
-      showToast('Link copiado!', 'success', 2500);
-    } catch {
-      showToast('Não foi possível copiar o link.', 'error', 2500);
-    } finally {
-      tempInput.remove();
-    }
+  const copied = await copyToClipboard(shareUrl);
+  if (copied) {
+    recordAction('share');
   }
 }

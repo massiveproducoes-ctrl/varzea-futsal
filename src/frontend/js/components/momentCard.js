@@ -4,6 +4,7 @@ import {
   formatLikesCount,
   isMomentLiked,
   likeMomentAction,
+  openWhatsAppShare,
   shareMomentAction,
   subscribeMomentLiked,
 } from '../utils/likes.js';
@@ -52,6 +53,12 @@ export function createExternalIcon() {
     'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
     'M15 3h6v6',
     'M10 14L21 3',
+  ]);
+}
+
+export function createWhatsAppIcon() {
+  return createSvgIcon([
+    'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z',
   ]);
 }
 
@@ -213,6 +220,12 @@ export function createMomentCard(
       className: isLiveCard ? 'badge badge--live' : 'bento-tag',
       text: buildTagLabel(moment),
     }),
+    moment.is_hot && !isLiveCard && !isPromoCard
+      ? el('span', {
+          className: 'bento-hot-badge',
+          text: '🔥 Em alta',
+        })
+      : null,
   ]);
 
   // Conditional LIVE card opens the official broadcast channel directly in a new tab (never embeds player)
@@ -288,13 +301,28 @@ export function createMomentCard(
     }
   });
 
+  const whatsappBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'bento-rail-btn bento-rail-btn--whatsapp',
+      'aria-label': 'Enviar no WhatsApp',
+      title: 'Mandar no WhatsApp',
+      onClick: (event) => {
+        event.stopPropagation();
+        openWhatsAppShare(moment);
+      },
+    },
+    [createWhatsAppIcon()],
+  );
+
   const shareBtn = el(
     'button',
     {
       type: 'button',
       className: 'bento-rail-btn',
-      'aria-label': 'Compartilhar lance',
-      title: 'Compartilhar',
+      'aria-label': 'Copiar link do lance',
+      title: 'Copiar link',
       onClick: async (event) => {
         event.stopPropagation();
         await shareMomentAction(moment);
@@ -328,7 +356,7 @@ export function createMomentCard(
         ? el('span', { className: 'bento-card__subtitle', text: subtitleText })
         : null,
     ]),
-    el('div', { className: 'bento-card__rail' }, [likeBtn, shareBtn, originalLink]),
+    el('div', { className: 'bento-card__rail' }, [likeBtn, whatsappBtn, shareBtn, originalLink]),
   ]);
 
   const card = el(

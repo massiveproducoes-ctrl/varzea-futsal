@@ -5,31 +5,69 @@ import {
   formatLikesCount,
   isMomentLiked,
   likeMomentAction,
+  openWhatsAppShare,
   shareMomentAction,
   subscribeMomentLiked,
 } from '../utils/likes.js';
+import {
+  REACTION_KINDS,
+  hasReactedMoment,
+  reactMomentAction,
+  subscribeMomentReacted,
+} from '../utils/reactions.js';
 import { resolveEmbedConfig } from '../utils/videoEmbed.js';
-import { createExternalIcon, createHeartIcon, createShareIcon } from './momentCard.js';
+import { closeModal, openModal } from './modalHost.js';
+import {
+  createExternalIcon,
+  createHeartIcon,
+  createShareIcon,
+  createWhatsAppIcon,
+} from './momentCard.js';
 
 let activeCleanup = null;
 
+function syncMomentUrlParam(momentId) {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  try {
+    const url = new URL(window.location.href);
+    if (momentId) {
+      url.searchParams.set('moment', String(momentId));
+    } else {
+      url.searchParams.delete('moment');
+    }
+    const qs = url.searchParams.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${url.pathname}${qs ? `?${qs}` : ''}${url.hash || ''}`,
+    );
+  } catch {
+    // ignore URL errors
+  }
+}
+
 export function closeMomentModal() {
+  if (typeof activeCleanup === 'function') {
+    const cleanup = activeCleanup;
+    activeCleanup = null;
+    cleanup();
+  }
+  closeModal();
+}
+
+export function openMomentModal(initialMoment, { moments = null } = {}) {
+  if (!initialMoment) return;
+
   if (typeof activeCleanup === 'function') {
     activeCleanup();
     activeCleanup = null;
   }
-  const root = document.getElementById('modal-root');
-  if (root) clearNode(root);
-}
 
-export function openMomentModal(initialMoment, { moments = null } = {}) {
-  const root = document.getElementById('modal-root');
-  if (!root || !initialMoment) return;
-
-  closeMomentModal();
-
-  const navigableList = (Array.isArray(moments) && moments.length > 0 ? moments : [initialMoment]).filter(
-    (item) => item && !item.is_live && item.content_type !== 'live' && item.content_type !== 'promo',
+  const navigableList = (
+    Array.isArray(moments) && moments.length > 0 ? moments : [initialMoment]
+  ).filter(
+    (item) =>
+      item && !item.is_live && item.content_type !== 'live' && item.content_type !== 'promo',
   );
   const playlist = navigableList.length > 0 ? navigableList : [initialMoment];
 
@@ -37,15 +75,24 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
   if (currentIndex < 0) currentIndex = 0;
 
   let unsubscribeLike = null;
+  let unsubscribeReaction = null;
 
-  function renderCurrent() {
+  const contentHost = el('div', { className: 'ig-modal-host-wrap' });
+
+  function buildMomentView() {
     if (typeof unsubscribeLike === 'function') {
       unsubscribeLike();
       unsubscribeLike = null;
     }
+    if (typeof unsubscribeReaction === 'function') {
+      unsubscribeReaction();
+      unsubscribeReaction = null;
+    }
 
     const moment = playlist[currentIndex];
     if (!moment) return;
+
+    syncMomentUrlParam(moment.id);
 
     const hasNavigation = playlist.length > 1;
     const { canEmbed, iframeSrc, externalUrl } = resolveEmbedConfig(moment);
@@ -232,7 +279,45 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
       );
     }
 
-    // Like & Share actions
+    // Quick Reactions (Modal only — never on Bento cards)
+    const reactionButtons = new Map();
+    const reactionsRow = el(
+      'div',
+      { className: 'ig-modal__reactions', role: 'group', 'aria-label': 'Reações rápidas' },
+      REACTION_KINDS.map((rx) => {
+        const active = hasReactedMoment(moment.id, rx.id);
+        const countEl = el('span', {
+          className: 'mono text-xs',
+          text: String(Number(moment.reactions?.[rx.id]) || 0),
+        });
+        const btn = el(
+          'button',
+          {
+            type: 'button',
+            className: `reaction-pill ${active ? 'reaction-pill--active' : ''}`.trim(),
+            'aria-pressed': String(active),
+            onClick: () => reactMomentAction(moment, rx.id),
+          },
+          [el('span', { text: `${rx.emoji} ${rx.label}` }), countEl],
+        );
+        reactionButtons.set(rx.id, { btn, countEl });
+        return btn;
+      }),
+    );
+
+    unsubscribeReaction = subscribeMomentReacted((detail) => {
+      if (String(detail.id) !== String(moment.id)) return;
+      for (const rx of REACTION_KINDS) {
+        const entry = reactionButtons.get(rx.id);
+        if (!entry) continue;
+        const reacted = hasReactedMoment(moment.id, rx.id);
+        entry.btn.classList.toggle('reaction-pill--active', reacted);
+        entry.btn.setAttribute('aria-pressed', String(reacted));
+        entry.countEl.textContent = String(Number(detail.reactions?.[rx.id]) || 0);
+      }
+    });
+
+    // Like, WhatsApp & Share actions
     let liked = isMomentLiked(moment.id);
     const modalLikeCount = el('span', {
       className: 'mono',
@@ -265,6 +350,16 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
       }
     });
 
+    const whatsappShareBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn btn--primary btn--sm ig-modal__wa-btn',
+        onClick: () => openWhatsAppShare(moment),
+      },
+      [createWhatsAppIcon(), el('span', { text: 'WhatsApp' })],
+    );
+
     const modalShareBtn = el(
       'button',
       {
@@ -272,7 +367,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
         className: 'btn btn--secondary btn--sm',
         onClick: () => shareMomentAction(moment),
       },
-      [createShareIcon(), el('span', { text: 'Compartilhar' })],
+      [createShareIcon(), el('span', { text: 'Link' })],
     );
 
     const originalPostBtn = externalUrl
@@ -296,6 +391,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
     const detailsBody = el('div', { className: 'ig-modal__body' }, [
       el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
         el('span', { className: 'badge', text: getCategoryLabel(moment.category) }),
+        moment.is_hot ? el('span', { className: 'bento-hot-badge', text: '🔥 Em alta' }) : null,
         hasDuration
           ? el('span', {
               className: 'mono text-xs text-muted',
@@ -318,8 +414,10 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
     ]);
 
     const actionsFooter = el('div', { className: 'ig-modal__footer' }, [
+      reactionsRow,
       el('div', { className: 'ig-modal__actions' }, [
         modalLikeBtn,
+        whatsappShareBtn,
         modalShareBtn,
         originalPostBtn,
       ]),
@@ -332,7 +430,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           href: OFFICIAL_GROUP_URL,
           target: '_blank',
           rel: 'noopener noreferrer',
-          className: 'btn btn--primary btn--sm',
+          className: 'btn btn--secondary btn--sm',
           text: OFFICIAL_GROUP_LABEL,
         }),
       ]),
@@ -375,31 +473,20 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
         })
       : null;
 
-    const backdrop = el(
-      'div',
-      {
-        className: 'modal-backdrop ig-modal-backdrop',
-        onClick: (event) => {
-          if (event.target === backdrop) closeMomentModal();
-        },
-      },
-      [prevBtn, sheet, nextBtn],
-    );
-
-    clearNode(root);
-    root.appendChild(backdrop);
+    clearNode(contentHost);
+    if (prevBtn) contentHost.appendChild(prevBtn);
+    contentHost.appendChild(sheet);
+    if (nextBtn) contentHost.appendChild(nextBtn);
   }
 
   function goDelta(delta) {
     if (playlist.length <= 1) return;
     currentIndex = (currentIndex + delta + playlist.length) % playlist.length;
-    renderCurrent();
+    buildMomentView();
   }
 
-  const handleKeyDown = (event) => {
-    if (event.key === 'Escape') {
-      closeMomentModal();
-    } else if (event.key === 'ArrowRight') {
+  const handleArrows = (event) => {
+    if (event.key === 'ArrowRight') {
       event.preventDefault();
       goDelta(1);
     } else if (event.key === 'ArrowLeft') {
@@ -408,14 +495,34 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
     }
   };
 
-  document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('keydown', handleArrows);
   activeCleanup = () => {
-    document.removeEventListener('keydown', handleKeyDown);
+    document.removeEventListener('keydown', handleArrows);
     if (typeof unsubscribeLike === 'function') {
       unsubscribeLike();
       unsubscribeLike = null;
     }
+    if (typeof unsubscribeReaction === 'function') {
+      unsubscribeReaction();
+      unsubscribeReaction = null;
+    }
+    syncMomentUrlParam(null);
   };
 
-  renderCurrent();
+  buildMomentView();
+
+  openModal({
+    id: `moment-${initialMoment.id}`,
+    variant: 'center',
+    ariaLabel: initialMoment.title || 'Detalhes do lance',
+    content: contentHost,
+    rawBackdropContent: true,
+    onClose: () => {
+      if (typeof activeCleanup === 'function') {
+        const cleanup = activeCleanup;
+        activeCleanup = null;
+        cleanup();
+      }
+    },
+  });
 }

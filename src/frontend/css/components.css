@@ -1023,3 +1023,322 @@
     bottom: var(--space-5);
   }
 }
+
+
+/* ============================================================================
+ * Wave 8 Quick Wins: Modal Host, Hot Badge, Reactions, Match Quick & Fan Level
+ * Strictly flat dark mode — zero shadows, zero gradients (C07–C11)
+ * ============================================================================ */
+
+.app-header__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.fan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fan-chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* Modal Host Variants */
+.modal-host--center {
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-host--sheet {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.modal-host--drawer {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.modal-host__panel {
+  position: relative;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-host__panel--sheet {
+  max-width: 100%;
+  max-height: 92vh;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-bottom: 0;
+}
+
+.modal-host__panel--drawer {
+  max-width: 520px;
+  max-height: 100vh;
+  height: 100%;
+  border-radius: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.ig-modal-host-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 1060px;
+}
+
+/* Hot Velocity Badge (Visible on Mobile & Desktop) */
+.bento-card__top-tag {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.bento-hot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.66rem;
+  font-weight: 700;
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  border: 1px solid var(--color-accent);
+}
+
+@keyframes vf-hot-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bento-hot-badge {
+    animation: vf-hot-pulse 2.2s ease-in-out infinite;
+  }
+}
+
+/* Quick Reactions (Modal Only) */
+.ig-modal__reactions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.reaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.reaction-pill:hover {
+  border-color: var(--color-border-strong);
+}
+
+.reaction-pill--active {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.bento-rail-btn--whatsapp:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* Match Quick Modal */
+.match-quick__board {
+  padding: var(--space-4);
+  background-color: var(--color-bg);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.match-quick__team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.match-quick__score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.match-quick__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.match-quick-moments-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@media (min-width: 640px) {
+  .match-quick-moments-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.match-quick-moment-thumb {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+}
+
+.match-quick-moment-thumb__img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  display: block;
+  background-color: var(--color-bg);
+}
+
+.match-quick-moment-thumb__fallback {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-bg);
+}
+
+.match-quick-moment-thumb__title {
+  padding: 0.4rem 0.5rem;
+  width: 100%;
+}
+
+/* Submit Prefill Chip */
+.submit-prefill-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-accent);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+.submit-prefill-chip__remove {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  padding: 0.1rem 0.35rem;
+}
+
+/* Fan Progress Modal & Celebrate Toast */
+.fan-modal__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.fan-modal__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.fan-modal__progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.fan-modal__bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.fan-modal__bar-fill {
+  height: 100%;
+  background-color: var(--color-accent);
+}
+
+.fan-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.fan-badge-card {
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.fan-badge-card--unlocked {
+  border-color: var(--color-accent);
+  background-color: var(--color-bg);
+}
+
+.fan-badge-card--locked {
+  opacity: 0.45;
+}
+
+.fan-badge-card__icon {
+  font-size: 1.25rem;
+}
+
+.toast--celebrate {
+  border-color: var(--color-accent);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}

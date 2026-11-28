@@ -7,6 +7,7 @@ import {
 import { creatorRepository as defaultCreatorRepository } from '../repositories/creatorRepository.js';
 import { matchRepository as defaultMatchRepository } from '../repositories/matchRepository.js';
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
+import { computeHotFlags } from './engagementScoring.js';
 
 const REGION_FILTER_SET = new Set(REGION_FILTERS);
 const MOMENT_CATEGORY_SET = new Set(MOMENT_CATEGORIES);
@@ -114,7 +115,7 @@ export function createHomeService({
 
       const creators = sortCreatorsForHome(rawCreators, latestPublishedMap).slice(0, 20);
       const matches = sortMatchesForHome(rawMatches).slice(0, 20);
-      const moments = sortMomentsForHome(momentsResult.items || []);
+      const moments = computeHotFlags(sortMomentsForHome(momentsResult.items || []));
 
       return {
         creators,

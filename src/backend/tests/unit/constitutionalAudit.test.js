@@ -30,7 +30,9 @@ test('C04 — All application source code resides exclusively inside src/', () =
     '.git',
     '.gitignore',
     'ORCHESTRATOR_PLAN.md',
+    'PREDEPLOY_REPORT.md',
     'content-factory',
+    'design-system.md',
     'specs',
     'src',
   ]);
