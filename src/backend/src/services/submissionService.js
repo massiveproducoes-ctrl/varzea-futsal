@@ -10,6 +10,7 @@ import { matchRepository as defaultMatchRepository } from '../repositories/match
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
 import { detectMomentFormat, resolveVideoEmbed } from './momentService.js';
 import { previewService as defaultPreviewService } from './previewService.js';
+import { canonicalizeMediaUrl } from './radarWorkerService.js';
 import { buildSocialCaption } from './repostKitService.js';
 
 const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
@@ -72,6 +73,9 @@ export function createSubmissionService({
       }
       if (!cleanPayload.social_caption) {
         cleanPayload.social_caption = buildSocialCaption(cleanPayload);
+      }
+      if (!cleanPayload.source_url_canonical) {
+        cleanPayload.source_url_canonical = canonicalizeMediaUrl(cleanPayload.external_url);
       }
     }
 
@@ -146,12 +150,17 @@ export function createSubmissionService({
         };
       }
 
+      const sourceUrlCanonical = canonicalizeMediaUrl(
+        normalizedSubmissionPayload?.external_url || normalizedProofUrl,
+      );
+
       try {
         // RN01 & RN02: Always force pending status and community_submission origin
         const created = await submissionRepository.create({
           submission_type,
           payload: normalizedSubmissionPayload,
           proof_url: normalizedProofUrl,
+          source_url_canonical: sourceUrlCanonical,
           proof_image_path: proofImagePath,
           data_origin: 'community_submission',
           contributor_name,
@@ -169,6 +178,9 @@ export function createSubmissionService({
       } catch (error) {
         if (proofImagePath) {
           await storageRepository.removeProofImage(proofImagePath).catch(() => {});
+        }
+        if (error?.code === '23505' || error?.cause?.code === '23505') {
+          throw AppError.conflict('Este link já foi enviado anteriormente.');
         }
         throw error;
       }

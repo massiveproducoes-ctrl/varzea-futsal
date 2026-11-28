@@ -18,7 +18,81 @@ const FETCH_TIMEOUT_MS = 20_000;
 const MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const MAX_ITEMS_PER_PROFILE = 5;
 const MATCHDAY_COOLDOWN_MS = 25 * 60 * 1000;
-const DAILY_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const DEFAULT_MORNING_WINDOW = '07:00-10:00';
+const DEFAULT_RADAR_TIMEZONE = 'America/Belem';
+
+function parseWindowBounds(windowStr = DEFAULT_MORNING_WINDOW) {
+  const match = String(windowStr || DEFAULT_MORNING_WINDOW)
+    .trim()
+    .match(/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/);
+  if (!match) {
+    return { startHour: 7, startMinute: 0, endHour: 10, endMinute: 0 };
+  }
+  return {
+    startHour: Number(match[1]),
+    startMinute: Number(match[2]),
+    endHour: Number(match[3]),
+    endMinute: Number(match[4]),
+  };
+}
+
+function getTimePartsInTimezone(dateInput, tz = DEFAULT_RADAR_TIMEZONE) {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = Object.fromEntries(
+    formatter
+      .formatToParts(date)
+      .filter((p) => p.type !== 'literal')
+      .map((p) => [p.type, p.value]),
+  );
+  const hour = Number(parts.hour) === 24 ? 0 : Number(parts.hour);
+  const minute = Number(parts.minute);
+  return {
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    hour,
+    minute,
+    totalMinutes: hour * 60 + minute,
+  };
+}
+
+export function isWithinMorningWindow(
+  now = new Date(),
+  windowStr = DEFAULT_MORNING_WINDOW,
+  tz = DEFAULT_RADAR_TIMEZONE,
+) {
+  const { startHour, startMinute, endHour, endMinute } = parseWindowBounds(windowStr);
+  const { totalMinutes } = getTimePartsInTimezone(now, tz);
+  const startTotal = startHour * 60 + startMinute;
+  const endTotal = endHour * 60 + endMinute;
+  return totalMinutes >= startTotal && totalMinutes < endTotal;
+}
+
+function wasCheckedDuringCurrentMorningWindow(
+  lastCheckedAt,
+  nowDate,
+  windowStr = DEFAULT_MORNING_WINDOW,
+  tz = DEFAULT_RADAR_TIMEZONE,
+) {
+  if (!lastCheckedAt) return false;
+  const lastMs = Date.parse(lastCheckedAt);
+  if (Number.isNaN(lastMs)) return false;
+
+  const nowParts = getTimePartsInTimezone(nowDate, tz);
+  const lastParts = getTimePartsInTimezone(new Date(lastMs), tz);
+  if (lastParts.dateKey !== nowParts.dateKey) return false;
+
+  const { startHour, startMinute } = parseWindowBounds(windowStr);
+  const startTotal = startHour * 60 + startMinute;
+  return lastParts.totalMinutes >= startTotal;
+}
 
 const CATEGORY_HINT_TO_ENUM = Object.freeze({
   goals: 'goals',
@@ -497,31 +571,44 @@ export function createRadarWorkerService({
       const detected = detectMomentFormat(canonicalUrl);
 
       // Absolute rule: 100% of radar items enter submissions as 'pending' — NEVER auto-publish!
-      await submissionRepository.create({
-        submission_type: 'moment',
-        status: 'pending',
-        data_origin: 'automated_scraper',
-        proof_url: canonicalUrl,
-        proof_image_path: null,
-        contributor_name: `Radar: ${profile.label}`,
-        contributor_contact: null,
-        payload: {
-          title: item.title,
-          category,
-          external_url: canonicalUrl,
-          embed_url: resolved.embed_url,
-          platform: resolved.platform,
-          thumbnail_url: item.thumbnail_url || null,
-          creator_name: profile.label,
-          context: item.context || null,
-          content_type: detected.content_type,
-          card_size: detected.card_size,
-          is_live: false,
-          radar_profile_id: profile.id,
-          radar_handle: profile.handle_or_url,
-          radar_platform: profile.platform,
-        },
-      });
+      try {
+        await submissionRepository.create({
+          submission_type: 'moment',
+          status: 'pending',
+          data_origin: 'automated_scraper',
+          proof_url: canonicalUrl,
+          source_url_canonical: canonicalUrl,
+          proof_image_path: null,
+          contributor_name: `Radar: ${profile.label}`,
+          contributor_contact: null,
+          payload: {
+            title: item.title,
+            category,
+            external_url: canonicalUrl,
+            embed_url: resolved.embed_url,
+            platform: resolved.platform,
+            thumbnail_url: item.thumbnail_url || null,
+            creator_name: profile.label,
+            context: item.context || null,
+            content_type: detected.content_type,
+            card_size: detected.card_size,
+            is_live: false,
+            radar_profile_id: profile.id,
+            radar_handle: profile.handle_or_url,
+            radar_platform: profile.platform,
+          },
+        });
+      } catch (err) {
+        if (
+          err?.code === '23505' ||
+          err?.cause?.code === '23505' ||
+          err?.statusCode === 409
+        ) {
+          skipped += 1;
+          continue;
+        }
+        throw err;
+      }
 
       queued += 1;
     }
@@ -693,6 +780,14 @@ export function createRadarWorkerService({
         }
 
         const isMatchdayWindow = await matchRepository.hasActiveOrUpcomingMatchWindow();
+        const envVars = getEnv() || {};
+        const morningWindow = envVars.RADAR_MORNING_WINDOW || DEFAULT_MORNING_WINDOW;
+        const nowDate = new Date(nowMs);
+        const inMorningWindow = isWithinMorningWindow(
+          nowDate,
+          morningWindow,
+          DEFAULT_RADAR_TIMEZONE,
+        );
 
         const eligible = activeProfiles.filter((profile) => {
           const lastChecked = profile.last_checked_at ? Date.parse(profile.last_checked_at) : 0;
@@ -701,15 +796,27 @@ export function createRadarWorkerService({
           if (profile.priority === 'matchday') {
             return isMatchdayWindow && elapsed >= MATCHDAY_COOLDOWN_MS;
           }
-          // daily priority: check at most once every 12h
-          return elapsed >= DAILY_INTERVAL_MS;
+          // daily priority: strictly once inside morning window (America/Belem)
+          return (
+            inMorningWindow &&
+            !wasCheckedDuringCurrentMorningWindow(
+              profile.last_checked_at,
+              nowDate,
+              morningWindow,
+              DEFAULT_RADAR_TIMEZONE,
+            )
+          );
         });
 
         if (eligible.length === 0) {
           return {
             skipped: true,
-            reason: isMatchdayWindow ? 'cooldown_active' : 'outside_matchday_window',
+            reason:
+              isMatchdayWindow || inMorningWindow
+                ? 'cooldown_active'
+                : 'outside_matchday_window',
             is_matchday_window: isMatchdayWindow,
+            is_morning_window: inMorningWindow,
             scanned_profiles: 0,
           };
         }
@@ -718,6 +825,7 @@ export function createRadarWorkerService({
         return {
           skipped: false,
           is_matchday_window: isMatchdayWindow,
+          is_morning_window: inMorningWindow,
           ...summary,
         };
       } finally {

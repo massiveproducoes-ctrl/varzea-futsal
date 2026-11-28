@@ -540,7 +540,7 @@
   pointer-events: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .bento-card:hover .bento-card__overlay,
   .bento-card:focus-within .bento-card__overlay {
     opacity: 1;

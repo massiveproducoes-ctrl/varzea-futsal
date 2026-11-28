@@ -15,6 +15,11 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().or(z.literal('')),
   OPENAI_API_KEY: z.string().optional().or(z.literal('')),
   RADAR_CRON_ENABLED: z.string().optional().default('true'),
+  RADAR_MORNING_WINDOW: z
+    .string()
+    .regex(/^\d{2}:\d{2}-\d{2}:\d{2}$/, 'Use o formato HH:MM-HH:MM')
+    .optional()
+    .default('07:00-10:00'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
 });
