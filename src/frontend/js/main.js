@@ -13,20 +13,8 @@ import { renderCreatorDetailPage } from './pages/creatorDetailPage.js';
 import { renderVenueDetailPage } from './pages/venueDetailPage.js';
 import { renderRadarPage } from './pages/radarPage.js';
 import { renderSubmitPage } from './pages/submitPage.js';
-
-function createPendingPage(title) {
-  return async ({ container }) => {
-    container.appendChild(
-      el('div', { className: 'container' }, [
-        createEmptyState({
-          title,
-          description: 'Esta tela está conectada ao roteador e será habilitada na próxima etapa.',
-          showCta: false,
-        }),
-      ]),
-    );
-  };
-}
+import { renderAdminLoginPage } from './pages/adminLoginPage.js';
+import { renderAdminDashboardPage } from './pages/adminDashboardPage.js';
 
 // All routes strictly in English per constitution C12
 export const APP_ROUTES = [
@@ -39,8 +27,8 @@ export const APP_ROUTES = [
   { path: '/venues/:slug', title: `Ginásio · ${PORTAL_NAME}`, render: renderVenueDetailPage },
   { path: '/radar', title: `Radar da Cena · ${PORTAL_NAME}`, render: renderRadarPage },
   { path: '/submit', title: `Enviar Conteúdo · ${PORTAL_NAME}`, render: renderSubmitPage },
-  { path: '/admin/login', title: `Login Curadoria · ${PORTAL_NAME}`, render: createPendingPage('Acesso Curadoria') },
-  { path: '/admin', title: `Painel Admin · ${PORTAL_NAME}`, render: createPendingPage('Painel de Curadoria') },
+  { path: '/admin/login', title: `Login Curadoria · ${PORTAL_NAME}`, render: renderAdminLoginPage },
+  { path: '/admin', title: `Painel Admin · ${PORTAL_NAME}`, render: renderAdminDashboardPage },
 ];
 
 export function bootstrapApp(routes = APP_ROUTES) {
