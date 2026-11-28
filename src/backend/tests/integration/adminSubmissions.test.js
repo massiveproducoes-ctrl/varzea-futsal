@@ -260,3 +260,174 @@ test('POST /api/v1/admin/submissions/:id/reject requires one of the 5 standardiz
     .send({ rejection_reason: 'duplicate_submission' });
   assert.equal(doubleReject.status, 409);
 });
+
+// ---------------------------------------------------------------------------
+// Regression: approving a new video (moment) WITHOUT a tournament must succeed
+// ---------------------------------------------------------------------------
+const SUB_VIDEO_NO_TOURNAMENT = '90000000-0000-4000-8000-0000000000a1';
+const TOURNAMENT_ID = '60000000-0000-4000-8000-000000000001';
+const MOMENTS_COLUMNS = new Set([
+  'title', 'category', 'external_url', 'embed_url', 'platform', 'thumbnail_url',
+  'duration_seconds', 'creator_id', 'creator_name', 'tournament_id', 'match_id',
+  'player_id', 'state_code', 'is_featured', 'is_available', 'published_at',
+  'data_origin', 'context', 'preview_url', 'content_type', 'card_size', 'is_live',
+  'social_caption', 'source_url_canonical',
+]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function buildVideoApprovalSetup(payloadOverrides = {}) {
+  const store = new Map([
+    [
+      SUB_VIDEO_NO_TOURNAMENT,
+      {
+        id: SUB_VIDEO_NO_TOURNAMENT,
+        submission_type: 'moment',
+        payload: {
+          title: 'Lance novo da Série A de Benevides',
+          category: 'goals',
+          external_url: 'https://www.instagram.com/reel/C0NovoLance1/',
+          content_type: 'reel',
+          card_size: '9:16',
+          is_live: false,
+          // Contributor-context fields that are NOT columns of public.moments
+          tournament_name: 'Série A de Benevides',
+          match_label: 'Time A x Time B',
+          city: 'Benevides',
+          type: 'moment',
+          entity_type: 'moment',
+          ...payloadOverrides,
+        },
+        proof_url: 'https://www.instagram.com/reel/C0NovoLance1/',
+        proof_image_path: null,
+        data_origin: 'community_submission',
+        status: 'pending',
+        created_at: '2026-11-28T12:00:00.000Z',
+      },
+    ],
+  ]);
+  const published = [];
+  const tournamentCalls = [];
+
+  const strictSupabaseLikeRepo = {
+    async create(payload) {
+      // Mimic PostgREST: unknown columns and non-UUID FK values are rejected
+      for (const key of Object.keys(payload)) {
+        if (!MOMENTS_COLUMNS.has(key)) {
+          throw AppError.badRequest(`Could not find the '${key}' column of 'moments'`);
+        }
+      }
+      for (const fk of ['tournament_id', 'match_id', 'player_id', 'creator_id']) {
+        if (payload[fk] !== undefined && payload[fk] !== null && !UUID_RE.test(payload[fk])) {
+          throw AppError.badRequest(`invalid input syntax for type uuid: "${payload[fk]}"`);
+        }
+      }
+      const created = { id: '80000000-0000-4000-8000-0000000000a1', ...payload };
+      published.push(created);
+      return created;
+    },
+  };
+
+  const tournamentGuard = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        return async () => {
+          tournamentCalls.push(String(prop));
+          throw new Error('tournament flow must not run when approving a video');
+        };
+      },
+    },
+  );
+
+  const submissionService = createSubmissionService({
+    submissionRepository: {
+      async findById(id) {
+        return store.get(id) || null;
+      },
+      async update(id, patch) {
+        const updated = { ...store.get(id), ...patch };
+        store.set(id, updated);
+        return updated;
+      },
+    },
+    momentRepository: strictSupabaseLikeRepo,
+    tournamentRepository: tournamentGuard,
+    previewService: {
+      async generateMomentPreview() {
+        return null;
+      },
+    },
+  });
+
+  const adminAuthService = {
+    async verifyAdminToken(token) {
+      if (token === 'admin-jwt') return { id: 'admin-uuid-1', role: 'admin' };
+      throw AppError.unauthorized('Token inválido.');
+    },
+  };
+
+  const app = createApp({ services: { submissionService, adminAuthService } });
+  return { app, store, published, tournamentCalls };
+}
+
+test('POST /admin/submissions/:id/approve publishes a new video with empty tournament_id ("" -> null) and never touches the tournament flow', async () => {
+  const { app, store, published, tournamentCalls } = buildVideoApprovalSetup({ tournament_id: '' });
+
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_VIDEO_NO_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ normalized_payload: { title: 'Lance novo da Série A de Benevides', tournament_id: '' } });
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(published.length, 1);
+  assert.equal(published[0].tournament_id, null);
+  for (const extra of ['tournament_name', 'match_label', 'city', 'type', 'entity_type']) {
+    assert.equal(extra in published[0], false, `${extra} must not be sent to moments`);
+  }
+  assert.deepEqual(tournamentCalls, []);
+
+  const sub = store.get(SUB_VIDEO_NO_TOURNAMENT);
+  assert.equal(sub.status, 'approved');
+  assert.equal(sub.submission_type, 'moment');
+  assert.equal(sub.published_entity_type, 'moment');
+  assert.equal(sub.payload.tournament_name, 'Série A de Benevides', 'original context kept on the submission');
+});
+
+test('POST /admin/submissions/:id/approve with tournament_id null or omitted succeeds; explicit null overrides the original link', async () => {
+  const omitted = buildVideoApprovalSetup();
+  const resOmitted = await request(omitted.app)
+    .post(`/api/v1/admin/submissions/${SUB_VIDEO_NO_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({});
+  assert.equal(resOmitted.status, 200, JSON.stringify(resOmitted.body));
+  assert.equal(omitted.published[0].tournament_id ?? null, null);
+
+  const cleared = buildVideoApprovalSetup({ tournament_id: TOURNAMENT_ID });
+  const resCleared = await request(cleared.app)
+    .post(`/api/v1/admin/submissions/${SUB_VIDEO_NO_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ normalized_payload: { tournament_id: null } });
+  assert.equal(resCleared.status, 200, JSON.stringify(resCleared.body));
+  assert.equal(cleared.published[0].tournament_id, null);
+
+  const linked = buildVideoApprovalSetup();
+  const resLinked = await request(linked.app)
+    .post(`/api/v1/admin/submissions/${SUB_VIDEO_NO_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ normalized_payload: { tournament_id: TOURNAMENT_ID } });
+  assert.equal(resLinked.status, 200);
+  assert.equal(linked.published[0].tournament_id, TOURNAMENT_ID);
+});
+
+test('POST /admin/submissions/:id/approve with a malformed tournament_id returns 400 with a clear PT-BR message and publishes nothing', async () => {
+  const { app, store, published } = buildVideoApprovalSetup();
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_VIDEO_NO_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ normalized_payload: { tournament_id: 'copa-benevides' } });
+
+  assert.equal(res.status, 400);
+  assert.match(JSON.stringify(res.body), /Torneio vinculado inválido/);
+  assert.equal(published.length, 0);
+  assert.equal(store.get(SUB_VIDEO_NO_TOURNAMENT).status, 'pending');
+});

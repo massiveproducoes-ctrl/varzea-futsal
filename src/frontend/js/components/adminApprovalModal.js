@@ -266,7 +266,8 @@ export async function openAdminApprovalModal(
       makeField(
         'Vincular ao Torneio (tournament_id)',
         makeSelect(tournamentOptionsList, workingPayload.tournament_id || '', (val) =>
-          setPayloadField('tournament_id', cleanOptional(val)),
+          // Empty option = explicit null so it overrides any tournament_id from the original submission
+          setPayloadField('tournament_id', cleanOptional(val), { keepEmpty: true }),
         ),
       ),
     );
@@ -671,6 +672,13 @@ export async function openAdminApprovalModal(
         } catch {
           showToast('JSON do payload inválido.', 'error');
           return;
+        }
+        if (type === 'moment' && parsedPayload && typeof parsedPayload === 'object') {
+          // Optional links: "" (no option selected) must be sent as explicit null
+          for (const key of ['tournament_id', 'match_id', 'player_id', 'creator_id']) {
+            if (key in parsedPayload) parsedPayload[key] = cleanOptional(parsedPayload[key]);
+          }
+          if (!('tournament_id' in parsedPayload)) parsedPayload.tournament_id = null;
         }
         const reqBody = {
           normalized_payload: parsedPayload,

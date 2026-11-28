@@ -22,6 +22,79 @@ const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
   moment: 'moment',
 });
 
+// Real columns of public.moments that an approval may write (migrations 001–010).
+// Anything else in a submission payload (tournament_name, match_label, city, type,
+// entity_type, ...) is contributor context only and must never reach the insert,
+// otherwise Supabase rejects it ("Could not find the 'tournament_name' column").
+const MOMENT_WRITABLE_COLUMNS = Object.freeze([
+  'title',
+  'category',
+  'external_url',
+  'embed_url',
+  'platform',
+  'thumbnail_url',
+  'duration_seconds',
+  'creator_id',
+  'creator_name',
+  'tournament_id',
+  'match_id',
+  'player_id',
+  'state_code',
+  'is_featured',
+  'is_available',
+  'published_at',
+  'data_origin',
+  'context',
+  'preview_url',
+  'content_type',
+  'card_size',
+  'is_live',
+  'social_caption',
+  'source_url_canonical',
+]);
+
+const MOMENT_OPTIONAL_FK_FIELDS = Object.freeze({
+  tournament_id: 'Torneio vinculado',
+  match_id: 'Partida vinculada',
+  player_id: 'Jogador vinculado',
+  creator_id: 'Criador vinculado',
+});
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeOptionalId(value) {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  if (trimmed === '' || trimmed === 'null' || trimmed === 'undefined') return null;
+  return trimmed;
+}
+
+export function sanitizeMomentEntityPayload(payload = {}) {
+  const sanitized = {};
+  for (const key of MOMENT_WRITABLE_COLUMNS) {
+    if (payload[key] !== undefined) sanitized[key] = payload[key];
+  }
+
+  const invalid = [];
+  for (const [field, label] of Object.entries(MOMENT_OPTIONAL_FK_FIELDS)) {
+    if (!(field in sanitized)) continue;
+    const normalized = normalizeOptionalId(sanitized[field]);
+    if (normalized !== null && !UUID_REGEX.test(normalized)) {
+      invalid.push({
+        field,
+        message: `${label} inválido: selecione um item da lista ou deixe em branco.`,
+      });
+    }
+    sanitized[field] = normalized;
+  }
+
+  if (invalid.length > 0) {
+    throw AppError.badRequest(invalid.map((i) => i.message).join(' '), invalid);
+  }
+
+  return sanitized;
+}
+
 export function createSubmissionService({
   submissionRepository = defaultSubmissionRepository,
   storageRepository = defaultStorageRepository,
@@ -77,6 +150,7 @@ export function createSubmissionService({
       if (!cleanPayload.source_url_canonical) {
         cleanPayload.source_url_canonical = canonicalizeMediaUrl(cleanPayload.external_url);
       }
+      return sanitizeMomentEntityPayload(cleanPayload);
     }
 
     if (submissionType === 'match_result') {
