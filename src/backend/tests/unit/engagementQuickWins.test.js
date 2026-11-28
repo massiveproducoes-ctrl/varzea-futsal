@@ -14,7 +14,7 @@ import {
   createFanProgress,
 } from '../../../frontend/js/utils/fanProgress.js';
 import { createRouter } from '../../../frontend/js/router.js';
-import { closeModal, openModal } from '../../../frontend/js/components/modalHost.js';
+import { closeModal, isModalOpen, openModal } from '../../../frontend/js/components/modalHost.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -366,14 +366,16 @@ test('router popstate never re-renders Home when closing any modal or when pathn
 
     // 1. Open and close modal programmatically (X / Esc / backdrop) -> 0 Home re-renders + scroll preserved!
     openModal({ id: 'fan-badges', ariaLabel: 'Torcedor', content: createMockNode('div') });
-    assert.equal(window.history.state.__modalHost, true);
+    assert.equal(historyStack.length, 1, 'opening a modal must not push history');
     closeModal();
+    assert.equal(historyIdx, 0, 'closing a modal must not go back in history');
     assert.deepEqual(renderedPaths, ['/']);
     assert.equal(scrollRestoredTo, 420);
 
-    // 2. Open modal and close via Browser Back button (popstate) -> 0 Home re-renders!
+    // 2. Browser Back (popstate) while a modal is open -> router dismisses it, 0 re-renders
     openModal({ id: 'match-quick', ariaLabel: 'Placar', content: createMockNode('div') });
-    window.history.back();
+    dispatchWinEvent('popstate', { state: null });
+    assert.equal(isModalOpen(), false, 'popstate closes the open modal');
     assert.deepEqual(renderedPaths, ['/']);
 
     // 3. Same-pathname popstate (e.g. ?moment= cleared) -> 0 Home re-renders!

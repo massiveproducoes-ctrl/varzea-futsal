@@ -3,10 +3,13 @@ import { clearNode, el } from '../utils/dom.js';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// History policy: modalHost NEVER calls history.pushState on open nor
+// history.back() on close. Closing via X / Esc / backdrop therefore never fires
+// popstate, which previously re-rendered the page (flash) or bounced the user
+// off-site when the modal was opened from a fresh deep-link load.
+// Browser Back while a modal is open is handled by router.js (it calls closeModal()).
+
 let activeSession = null;
-let isClosingModalProgrammatically = false;
-let programmaticCloseResetTimer = null;
-let justClosedByPopState = false;
 
 function isMobileViewport() {
   return (
@@ -23,53 +26,23 @@ function getFocusableElements(container) {
   );
 }
 
+function swallowEvent(event) {
+  if (!event) return;
+  if (typeof event.preventDefault === 'function') event.preventDefault();
+  if (typeof event.stopPropagation === 'function') event.stopPropagation();
+}
+
 export function isModalOpen() {
   return Boolean(activeSession);
 }
 
-export function isModalClosingProgrammatically() {
-  return isClosingModalProgrammatically;
-}
-
-export function consumeProgrammaticModalClose() {
-  if (!isClosingModalProgrammatically) return false;
-  isClosingModalProgrammatically = false;
-  if (programmaticCloseResetTimer) {
-    clearTimeout(programmaticCloseResetTimer);
-    programmaticCloseResetTimer = null;
-  }
-  return true;
-}
-
-export function consumePopStateModalClose() {
-  if (!justClosedByPopState) return false;
-  justClosedByPopState = false;
-  return true;
-}
-
-export function resetModalPopStateFlag() {
-  justClosedByPopState = false;
-}
-
-export const wasModalJustClosedByPopState = consumePopStateModalClose;
-
-export function closeModal({ fromPopState = false, skipHistoryBack = false } = {}) {
+export function closeModal() {
   if (!activeSession) return;
   const session = activeSession;
   activeSession = null;
 
-  if (fromPopState) {
-    justClosedByPopState = true;
-    queueMicrotask(() => {
-      justClosedByPopState = false;
-    });
-  }
-
   if (typeof document !== 'undefined') {
     document.removeEventListener('keydown', session.onKeyDown);
-  }
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('popstate', session.onPopState);
   }
 
   const root = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
@@ -82,46 +55,9 @@ export function closeModal({ fromPopState = false, skipHistoryBack = false } = {
     window.scrollTo(0, session.savedScrollY);
   }
 
-  const shouldPopHistory =
-    session.pushedHistory &&
-    !fromPopState &&
-    !skipHistoryBack &&
-    typeof window !== 'undefined' &&
-    (window.history?.state?.__modalHost === true ||
-      window.history?.state?.__vfModalId === session.id);
-
-  if (shouldPopHistory) {
-    isClosingModalProgrammatically = true;
-    if (programmaticCloseResetTimer) {
-      clearTimeout(programmaticCloseResetTimer);
-    }
-    programmaticCloseResetTimer = setTimeout(() => {
-      isClosingModalProgrammatically = false;
-      programmaticCloseResetTimer = null;
-    }, 350);
-
-    if (typeof session.onAfterHistoryBack === 'function') {
-      const runCleanup = () => {
-        try {
-          session.onAfterHistoryBack();
-        } catch {
-          // ignore cleanup errors
-        }
-      };
-      window.addEventListener('popstate', runCleanup, { once: true });
-    }
-
+  if (typeof session.onAfterClose === 'function') {
     try {
-      window.history.back();
-    } catch {
-      consumeProgrammaticModalClose();
-      if (typeof session.onAfterHistoryBack === 'function') {
-        session.onAfterHistoryBack();
-      }
-    }
-  } else if (typeof session.onAfterHistoryBack === 'function') {
-    try {
-      session.onAfterHistoryBack();
+      session.onAfterClose();
     } catch {
       // ignore cleanup errors
     }
@@ -148,24 +84,18 @@ export function openModal({
   sheetClassName = '',
   showDefaultClose = false,
   onClose = null,
-  onAfterHistoryBack = null,
-  pushHistory = true,
+  onAfterClose = null,
   rawBackdropContent = false,
 } = {}) {
   if (typeof document === 'undefined') return null;
   const root = document.getElementById('modal-root');
   if (!root) return null;
 
-  // Enforce single modal at a time without firing an extra history.back()
-  let reusedModalHistory = false;
+  // Enforce single modal at a time
   if (activeSession) {
     const prev = activeSession;
-    reusedModalHistory = Boolean(prev.pushedHistory);
     activeSession = null;
     document.removeEventListener('keydown', prev.onKeyDown);
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('popstate', prev.onPopState);
-    }
     if (typeof prev.onClose === 'function') prev.onClose();
     clearNode(root);
     if (document.body) {
@@ -183,14 +113,18 @@ export function openModal({
   let backdrop;
   let dialogEl;
 
+  const onBackdropClick = (event) => {
+    if (event.target !== backdrop) return;
+    swallowEvent(event);
+    closeModal();
+  };
+
   if (rawBackdropContent && content) {
     backdrop = el(
       'div',
       {
         className: `modal-backdrop modal-host--${resolvedVariant}`,
-        onClick: (event) => {
-          if (event.target === backdrop) closeModal();
-        },
+        onClick: onBackdropClick,
       },
       Array.isArray(content) ? content : [content],
     );
@@ -202,7 +136,10 @@ export function openModal({
           className: 'btn btn--secondary btn--sm modal-host__close',
           'aria-label': 'Fechar janela',
           text: '✕',
-          onClick: () => closeModal(),
+          onClick: (event) => {
+            swallowEvent(event);
+            closeModal();
+          },
         })
       : null;
 
@@ -222,9 +159,7 @@ export function openModal({
       'div',
       {
         className: `modal-backdrop modal-host--${resolvedVariant}`,
-        onClick: (event) => {
-          if (event.target === backdrop) closeModal();
-        },
+        onClick: onBackdropClick,
       },
       [dialogEl],
     );
@@ -251,32 +186,6 @@ export function openModal({
     }
   };
 
-  const onPopState = () => {
-    if (activeSession && activeSession.id === id) {
-      closeModal({ fromPopState: true });
-    }
-  };
-
-  let pushedHistory = reusedModalHistory;
-  if (pushHistory && typeof window !== 'undefined') {
-    const nextState = {
-      ...(window.history?.state || {}),
-      __modalHost: true,
-      __vfModalId: id,
-    };
-    try {
-      if (reusedModalHistory && window.history?.replaceState) {
-        window.history.replaceState(nextState, '', window.location.href);
-        pushedHistory = true;
-      } else if (window.history?.pushState) {
-        window.history.pushState(nextState, '', window.location.href);
-        pushedHistory = true;
-      }
-    } catch {
-      pushedHistory = false;
-    }
-  }
-
   if (document.body) {
     document.body.style.overflow = 'hidden';
   }
@@ -284,9 +193,6 @@ export function openModal({
   root.appendChild(backdrop);
 
   document.addEventListener('keydown', onKeyDown);
-  if (typeof window !== 'undefined') {
-    window.addEventListener('popstate', onPopState);
-  }
 
   activeSession = {
     id,
@@ -294,10 +200,8 @@ export function openModal({
     prevOverflow,
     prevFocused,
     onKeyDown,
-    onPopState,
     onClose,
-    onAfterHistoryBack,
-    pushedHistory,
+    onAfterClose,
     backdrop,
     dialogEl,
   };
@@ -310,7 +214,7 @@ export function openModal({
   }
 
   return {
-    close: (opts) => closeModal(opts),
+    close: () => closeModal(),
     backdrop,
     dialogEl,
   };

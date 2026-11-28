@@ -176,6 +176,9 @@ function renderSkeletons(wrapper) {
   );
 }
 
+// Deep-link /?moment=<id> is honoured only once, on the initial page load.
+let initialDeepLinkHandled = false;
+
 export async function renderHomePage({ container, searchParams }) {
   const state = {
     region: (searchParams?.get('region') || 'ALL').toUpperCase(),
@@ -357,7 +360,8 @@ export async function renderHomePage({ container, searchParams }) {
       activeVideoObserver = observeBentoVideoLoops(bentoSection);
 
       // Deep-link support for shared moment links (/?moment=<uuid>)
-      if (state.deepLinkMomentId) {
+      if (state.deepLinkMomentId && !initialDeepLinkHandled) {
+        initialDeepLinkHandled = true;
         const requestedId = String(state.deepLinkMomentId).trim();
         state.deepLinkMomentId = null;
         if (!UUID_REGEX.test(requestedId)) {

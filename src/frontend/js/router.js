@@ -1,9 +1,4 @@
-import {
-  consumePopStateModalClose,
-  consumeProgrammaticModalClose,
-  isModalOpen,
-  resetModalPopStateFlag,
-} from './components/modalHost.js';
+import { closeModal, isModalOpen } from './components/modalHost.js';
 
 export function compileRoutePattern(pattern) {
   const paramNames = [];
@@ -66,23 +61,11 @@ export function createRouter(routes, { onRouteChange, notFoundHandler } = {}) {
     }
   }
 
-  function handlePopState(event) {
-    // 1. Ignore popstate triggered programmatically when closing any modal (X, Esc, backdrop)
-    if (consumeProgrammaticModalClose()) {
-      return;
-    }
+  function handlePopState() {
+    // Browser Back/Forward while a modal is open: dismiss it (modalHost never touches history).
+    if (isModalOpen()) closeModal();
 
-    // 2. Ignore popstate when modalHost is open or just closed via browser Back button
-    if (consumePopStateModalClose() || isModalOpen()) {
-      return;
-    }
-
-    // 3. Ignore pure modal history states
-    if (event?.state?.__modalHost === true) {
-      return;
-    }
-
-    // 4. If pathname did not change (e.g. cleaning ?moment= or closing a modal on Home), never re-render
+    // If pathname did not change (e.g. cleaning ?moment= or closing a modal on Home), never re-render
     const currentPathname = window.location.pathname || '/';
     if (lastPathname !== null && currentPathname === lastPathname) {
       return;
@@ -93,7 +76,6 @@ export function createRouter(routes, { onRouteChange, notFoundHandler } = {}) {
 
   function navigate(targetPath, { replace = false } = {}) {
     if (!targetPath) return;
-    resetModalPopStateFlag();
     if (replace) {
       window.history.replaceState({}, '', targetPath);
     } else {

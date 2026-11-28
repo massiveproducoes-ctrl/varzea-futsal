@@ -36,8 +36,9 @@ function syncMomentUrlParam(momentId) {
       url.searchParams.delete('moment');
     }
     const qs = url.searchParams.toString();
+    // replaceState only (never pushState) so no duplicate history entries are stacked
     window.history.replaceState(
-      window.history.state,
+      null,
       '',
       `${url.pathname}${qs ? `?${qs}` : ''}${url.hash || ''}`,
     );
@@ -46,13 +47,25 @@ function syncMomentUrlParam(momentId) {
   }
 }
 
-export function closeMomentModal(options = {}) {
+export function closeMomentModal() {
   if (typeof activeCleanup === 'function') {
     const cleanup = activeCleanup;
     activeCleanup = null;
     cleanup();
   }
-  closeModal(options);
+  closeModal();
+}
+
+function handleCloseButtonClick(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  closeMomentModal();
+}
+
+// Related links navigate through the router's delegated document click handler,
+// so propagation must NOT be stopped here — just dismiss the modal first.
+function handleRelatedLinkClick() {
+  closeMomentModal();
 }
 
 export function openMomentModal(initialMoment, { moments = null } = {}) {
@@ -228,7 +241,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           className: 'btn btn--secondary btn--sm ig-modal__close-btn',
           'aria-label': 'Fechar modal',
           text: '✕',
-          onClick: closeMomentModal,
+          onClick: handleCloseButtonClick,
         }),
       ]),
     ]);
@@ -241,7 +254,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           className: 'badge',
           dataset: { link: 'true' },
           text: `Canal: ${moment.creator.name}`,
-          onClick: closeMomentModal,
+          onClick: handleRelatedLinkClick,
         }),
       );
     }
@@ -252,7 +265,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           className: 'badge',
           dataset: { link: 'true' },
           text: `Torneio: ${moment.tournament.name}`,
-          onClick: closeMomentModal,
+          onClick: handleRelatedLinkClick,
         }),
       );
     }
@@ -263,7 +276,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           className: 'badge',
           dataset: { link: 'true' },
           text: 'Ver partida',
-          onClick: closeMomentModal,
+          onClick: handleRelatedLinkClick,
         }),
       );
     }
@@ -274,7 +287,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
           className: 'badge',
           dataset: { link: 'true' },
           text: `Jogador: ${moment.player.nickname}`,
-          onClick: closeMomentModal,
+          onClick: handleRelatedLinkClick,
         }),
       );
     }
@@ -514,7 +527,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
     ariaLabel: initialMoment.title || 'Detalhes do lance',
     content: contentHost,
     rawBackdropContent: true,
-    onAfterHistoryBack: () => {
+    onAfterClose: () => {
       syncMomentUrlParam(null);
     },
     onClose: () => {

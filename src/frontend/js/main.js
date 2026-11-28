@@ -38,8 +38,8 @@ export function bootstrapApp(routes = APP_ROUTES) {
 
   const router = createRouter(routes, {
     async onRouteChange({ pathname, searchParams, matched }) {
-      closeMomentModal({ skipHistoryBack: true });
-      closeModal({ skipHistoryBack: true });
+      closeMomentModal();
+      closeModal();
       const pageContainer = renderAppShell(appRoot, { currentPath: pathname });
 
       if (!matched) {
