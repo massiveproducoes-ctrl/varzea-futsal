@@ -94,3 +94,36 @@ Execute toda a suíte (unitários, integração, E2E `CA01`–`CA12` e auditoria
 cd src/backend
 npm test
 ```
+
+
+---
+
+## 7. Checklist Pré-Deploy — Blocos 1–3 + Quick Wins
+
+Antes de subir a release dos **Blocos 1–3 + Quick Wins** (`git push`):
+
+### 7.1. Banco de Dados (Supabase SQL Editor)
+1. Execute o arquivo consolidado único **`src/database/migrations/999_consolidated_blocks_1_2_3.sql`** (idempotente — aplica `006`, `007`, `008`, `009` e `010` sem apagar dados existentes).
+2. Execute as queries comentadas `-- VERIFY` no final do arquivo para confirmar:
+   - Tabelas `monitored_profiles`, `tournament_standings`, `tournament_archives` criadas.
+   - Colunas `moments.social_caption`, `moments.source_url_canonical`, `moments.reactions` e `submissions.source_url_canonical` presentes.
+   - Bucket público `tournament-archives` (`10 MB`, PNG/JPG/WEBP/PDF) criado com policy pública de leitura.
+   - Função RPC `public.increment_moment_reaction` criada.
+
+### 7.2. Variáveis de Ambiente no Railway (Novas / Opcionais)
+Configure em **Railway → Variables** conforme os recursos que desejar ativar:
+- `RADAR_CRON_ENABLED=true` — habilita o agendador seguro do Radar de Perfis.
+- `RADAR_MORNING_WINDOW=07:00-10:00` — janela matinal (horário `America/Belem`) para perfis `daily` (zero chamadas fora da janela).
+- `APIFY_TOKEN=` *(opcional — priorizado sobre cookies para Instagram)*.
+- `INSTAGRAM_COOKIES=` *(opcional — fallback yt-dlp em formato Netscape)*.
+- `YOUTUBE_API_KEY=` *(opcional — RSS público do YouTube funciona sem chave)*.
+- `GEMINI_API_KEY=` ou `OPENAI_API_KEY=` *(opcional — ativa o leitor de print de tabela por Visão IA em `/admin`; sem chave a rota retorna `503` explicativo e o editor manual segue funcionando)*.
+
+### 7.3. Smoke Checks Pós-Deploy
+1. `GET /api/v1/health` → `200 OK`.
+2. `GET /api/v1/tournaments/archive` → `200 OK` (lista do acervo histórico).
+3. Abrir a Home no celular (`360px` / `375px`):
+   - Verificar faixa de placares abrindo o resumo rápido em modal (`matchQuickModal`) sem sair da Home.
+   - Abrir um lance no Mosaico Bento: testar curtida, reações rápidas (`🔥 Brabo`, `😱 Absurdo`, `👏 Respeito`), compartilhamento WhatsApp e deep-link `/?moment=<uuid>`.
+   - Clicar em **"Enviar lance"** e confirmar abertura do modal mantendo o scroll da Home.
+4. No `/admin`: testar aba **Torneios & Acervo** (tabela com cálculo ao vivo de `SG`, upload no acervo) e aba **Radar de Perfis**.
