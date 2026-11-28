@@ -5,6 +5,8 @@ import { createEmptyState } from './components/emptyState.js';
 import { closeMomentModal } from './components/momentModal.js';
 import { el } from './utils/dom.js';
 import { renderHomePage } from './pages/homePage.js';
+import { renderTournamentsPage } from './pages/tournamentsPage.js';
+import { renderTournamentDetailPage } from './pages/tournamentDetailPage.js';
 
 function createPendingPage(title) {
   return async ({ container }) => {
@@ -23,8 +25,8 @@ function createPendingPage(title) {
 // All routes strictly in English per constitution C12
 export const APP_ROUTES = [
   { path: '/', title: `${PORTAL_NAME} — Placares e Vídeos 9:16`, render: renderHomePage },
-  { path: '/tournaments', title: `Torneios · ${PORTAL_NAME}`, render: createPendingPage('Diretório de Torneios') },
-  { path: '/tournaments/:slug', title: `Torneio · ${PORTAL_NAME}`, render: createPendingPage('Página do Torneio') },
+  { path: '/tournaments', title: `Torneios · ${PORTAL_NAME}`, render: renderTournamentsPage },
+  { path: '/tournaments/:slug', title: `Torneio · ${PORTAL_NAME}`, render: renderTournamentDetailPage },
   { path: '/matches/:id', title: `Partida · ${PORTAL_NAME}`, render: createPendingPage('Página da Partida') },
   { path: '/players/:slug', title: `Passaporte da Várzea · ${PORTAL_NAME}`, render: createPendingPage('Passaporte da Várzea') },
   { path: '/creators/:slug', title: `Canal · ${PORTAL_NAME}`, render: createPendingPage('Detalhe do Criador') },
