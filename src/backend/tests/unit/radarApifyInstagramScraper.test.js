@@ -8,7 +8,7 @@ import {
 
 const PROFILE_ID = '95000000-0000-4000-8000-000000000001';
 
-function buildService({ lastCheckedAt = null, apifyItems = [], existing = new Set() } = {}) {
+function buildService({ lastCheckedAt = null, lastStatus = 'ok', apifyItems = [], existing = new Set() } = {}) {
   const queued = [];
   const apifyRequests = [];
   const service = createRadarWorkerService({
@@ -26,6 +26,7 @@ function buildService({ lastCheckedAt = null, apifyItems = [], existing = new Se
           priority: 'matchday',
           is_active: true,
           last_checked_at: lastCheckedAt,
+          last_status: lastCheckedAt ? lastStatus : null,
         };
       },
       async findAll() {
@@ -158,4 +159,21 @@ test('isCookieExpiredError ignores the echoed --cookies flag but still detects r
   );
   assert.equal(isCookieExpiredError(loginRequired), true);
   assert.equal(isCookieExpiredError(new Error('HTTP Error 401: Unauthorized')), true);
+});
+
+test('a previous FAILED scan does not narrow the Apify window (prod Tropa do Pará: yt-dlp error stamped last_checked_at)', async () => {
+  const { service, apifyRequests } = buildService({
+    lastCheckedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+    lastStatus: 'cookie_expired',
+    apifyItems: [],
+  });
+  await service.runRadarScan({ profileId: PROFILE_ID });
+  assert.equal(apifyRequests[0].body.onlyPostsNewerThan, '1 day');
+
+  const ok = buildService({
+    lastCheckedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+    lastStatus: 'ok',
+  });
+  await ok.service.runRadarScan({ profileId: PROFILE_ID });
+  assert.match(ok.apifyRequests[0].body.onlyPostsNewerThan, /^\d{4}-\d{2}-\d{2}T/);
 });

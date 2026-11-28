@@ -578,7 +578,11 @@ export function createRadarWorkerService({
     const apifyToken = envVars.APIFY_TOKEN?.trim() || null;
     if (apifyToken) {
       return collectInstagramViaApify(username, apifyToken, {
-        newerThan: buildApifyNewerThan(profile.last_checked_at),
+        // Failed scans also stamp last_checked_at; only a successful one proves
+        // that everything before it was already read.
+        newerThan: buildApifyNewerThan(
+          profile.last_status === 'ok' ? profile.last_checked_at : null,
+        ),
       });
     }
 
