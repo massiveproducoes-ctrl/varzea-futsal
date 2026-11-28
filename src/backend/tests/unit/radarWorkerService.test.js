@@ -160,7 +160,7 @@ test('Instagram radar prioritizes Apify when APIFY_TOKEN is set and detects expi
       return { stdout: '' };
     },
     async fetchFn(url) {
-      assert.match(url, /api\.apify\.com\/v2\/acts\/apify~instagram-reel-scraper/);
+      assert.match(url, /api\.apify\.com\/v2\/acts\/apify~instagram-scraper\//);
       return {
         ok: true,
         status: 200,
@@ -168,6 +168,7 @@ test('Instagram radar prioritizes Apify when APIFY_TOKEN is set and detects expi
           return [
             {
               shortCode: 'C0Benevides01',
+              type: 'Video',
               caption: 'Caneta na quadra lotada!\nSegunda linha',
               displayUrl: 'https://cdn.example.com/reel1.jpg',
             },

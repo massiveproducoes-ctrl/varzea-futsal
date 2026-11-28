@@ -17,6 +17,24 @@ const YT_DLP_TIMEOUT_MS = 45_000;
 const FETCH_TIMEOUT_MS = 20_000;
 const MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const MAX_ITEMS_PER_PROFILE = 5;
+const APIFY_INSTAGRAM_ACTOR = 'apify~instagram-scraper';
+// Re-scan a little before the last check so posts indexed late are not missed
+const APIFY_NEWER_THAN_OVERLAP_MS = 30 * 60 * 1000;
+
+export function buildApifyNewerThan(lastCheckedAt, now = Date.now()) {
+  const last = lastCheckedAt ? Date.parse(lastCheckedAt) : NaN;
+  if (!Number.isFinite(last) || last > now) return '1 day';
+  const from = new Date(Math.max(last - APIFY_NEWER_THAN_OVERLAP_MS, now - 7 * 24 * 3600 * 1000));
+  return from.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+export function mapApifyPostFormat(item = {}) {
+  const type = String(item.type || '').toLowerCase();
+  const isVideo = type === 'video' || item.productType === 'clips' || Boolean(item.videoUrl);
+  if (isVideo) return { segment: 'reel', content_type: 'reel', card_size: '9:16' };
+  if (type === 'sidecar') return { segment: 'p', content_type: 'carousel', card_size: '1:1' };
+  return { segment: 'p', content_type: 'photo', card_size: '1:1' };
+}
 const MATCHDAY_COOLDOWN_MS = 25 * 60 * 1000;
 const DEFAULT_MORNING_WINDOW = '07:00-10:00';
 const DEFAULT_RADAR_TIMEZONE = 'America/Belem';
@@ -401,16 +419,22 @@ export function createRadarWorkerService({
     return parseYouTubeRssXml(xml, MAX_ITEMS_PER_PROFILE);
   }
 
-  async function collectInstagramViaApify(username, apifyToken) {
-    const endpoint = `https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(
+  // apify/instagram-scraper (posts feed): returns reels AND photos/carousels.
+  // Billed per result, so `onlyPostsNewerThan` limits charges to posts published
+  // after the previous scan of this profile (minus a small overlap).
+  async function collectInstagramViaApify(username, apifyToken, { newerThan = '1 day' } = {}) {
+    const endpoint = `https://api.apify.com/v2/acts/${APIFY_INSTAGRAM_ACTOR}/run-sync-get-dataset-items?token=${encodeURIComponent(
       apifyToken,
     )}`;
     const res = await fetchFn(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        username: [username],
+        directUrls: [`https://www.instagram.com/${username}/`],
+        resultsType: 'posts',
         resultsLimit: MAX_ITEMS_PER_PROFILE,
+        onlyPostsNewerThan: newerThan,
+        addParentData: false,
       }),
       signal: AbortSignal.timeout(YT_DLP_TIMEOUT_MS),
     });
@@ -423,24 +447,31 @@ export function createRadarWorkerService({
     if (!Array.isArray(items)) return [];
 
     return items
+      .filter((item) => item && !item.error)
       .slice(0, MAX_ITEMS_PER_PROFILE)
       .map((item) => {
-        const rawUrl =
-          item.url ||
-          (item.shortCode ? `https://www.instagram.com/reel/${item.shortCode}/` : null);
+        const format = mapApifyPostFormat(item);
+        // Build the URL from shortCode + real type: the scraper reports every post
+        // as /p/, which would turn videos into "photo" and break dedup with /reel/.
+        const rawUrl = item.shortCode
+          ? `https://www.instagram.com/${format.segment}/${item.shortCode}/`
+          : item.url || null;
         const canonical = canonicalizeMediaUrl(rawUrl);
         if (!canonical) return null;
 
         const caption = String(item.caption || '').trim();
         const firstLine = caption.split(/\r?\n/)[0]?.trim() || '';
-        const title = (firstLine || `Reel de @${username}`).slice(0, 150);
+        const fallbackTitle = format.content_type === 'reel' ? `Reel de @${username}` : `Post de @${username}`;
+        const title = (firstLine || fallbackTitle).slice(0, 150);
 
         return {
-          title: title.length >= 3 ? title : `Reel de @${username}`,
+          title: title.length >= 3 ? title : fallbackTitle,
           external_url: canonical,
           thumbnail_url: item.displayUrl || item.thumbnailUrl || null,
           context: caption ? caption.slice(0, 220) : null,
           published_at: item.timestamp || null,
+          content_type: format.content_type,
+          card_size: format.card_size,
         };
       })
       .filter(Boolean);
@@ -536,7 +567,9 @@ export function createRadarWorkerService({
 
     const apifyToken = envVars.APIFY_TOKEN?.trim() || null;
     if (apifyToken) {
-      return collectInstagramViaApify(username, apifyToken);
+      return collectInstagramViaApify(username, apifyToken, {
+        newerThan: buildApifyNewerThan(profile.last_checked_at),
+      });
     }
 
     return collectInstagramViaYtDlp(username, envVars.INSTAGRAM_COOKIES);
@@ -590,8 +623,9 @@ export function createRadarWorkerService({
             thumbnail_url: item.thumbnail_url || null,
             creator_name: profile.label,
             context: item.context || null,
-            content_type: detected.content_type,
-            card_size: detected.card_size,
+            // Apify tells us the real post type (Video / Image / Sidecar)
+            content_type: item.content_type || detected.content_type,
+            card_size: item.card_size || detected.card_size,
             is_live: false,
             radar_profile_id: profile.id,
             radar_handle: profile.handle_or_url,
