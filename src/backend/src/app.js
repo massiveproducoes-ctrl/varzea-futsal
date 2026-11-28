@@ -5,7 +5,7 @@ import { env } from './config/env.js';
 import { createApiRouter } from './routes/index.js';
 import { errorMiddleware } from './middlewares/errorMiddleware.js';
 
-export function createApp({ services = {} } = {}) {
+export function createApp({ services = {}, middlewares = {} } = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -24,7 +24,7 @@ export function createApp({ services = {} } = {}) {
   );
   app.use(express.json({ limit: '1mb' }));
 
-  app.use('/api/v1', createApiRouter({ services }));
+  app.use('/api/v1', createApiRouter({ services, middlewares }));
 
   app.use((_req, res) => {
     res.status(404).json({
