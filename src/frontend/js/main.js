@@ -8,6 +8,7 @@ import { renderHomePage } from './pages/homePage.js';
 import { renderTournamentsPage } from './pages/tournamentsPage.js';
 import { renderTournamentDetailPage } from './pages/tournamentDetailPage.js';
 import { renderMatchDetailPage } from './pages/matchDetailPage.js';
+import { renderPlayerPassportPage } from './pages/playerPassportPage.js';
 
 function createPendingPage(title) {
   return async ({ container }) => {
@@ -29,7 +30,7 @@ export const APP_ROUTES = [
   { path: '/tournaments', title: `Torneios · ${PORTAL_NAME}`, render: renderTournamentsPage },
   { path: '/tournaments/:slug', title: `Torneio · ${PORTAL_NAME}`, render: renderTournamentDetailPage },
   { path: '/matches/:id', title: `Partida · ${PORTAL_NAME}`, render: renderMatchDetailPage },
-  { path: '/players/:slug', title: `Passaporte da Várzea · ${PORTAL_NAME}`, render: createPendingPage('Passaporte da Várzea') },
+  { path: '/players/:slug', title: `Passaporte da Várzea · ${PORTAL_NAME}`, render: renderPlayerPassportPage },
   { path: '/creators/:slug', title: `Canal · ${PORTAL_NAME}`, render: createPendingPage('Detalhe do Criador') },
   { path: '/venues/:slug', title: `Ginásio · ${PORTAL_NAME}`, render: createPendingPage('Ficha do Ginásio') },
   { path: '/radar', title: `Radar da Cena · ${PORTAL_NAME}`, render: createPendingPage('Radar da Cena') },
