@@ -4,8 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  getApiBaseUrl,
+  LOCAL_API_BASE_URL,
   MOMENT_CATEGORY_OPTIONS,
   PORTAL_NAME,
+  PRODUCTION_API_BASE_URL,
   REGION_OPTIONS,
 } from '../../../frontend/js/config.js';
 import { matchRoute } from '../../../frontend/js/router.js';
@@ -147,4 +150,35 @@ test('Frontend JS uses zero external CDN scripts (C06) and emptyState links to /
     'utf8',
   );
   assert.ok(emptyStateSrc.includes('/submit'));
+});
+
+test('getApiBaseUrl() uses localhost:3001 only on localhost/127.0.0.1 and Railway API in production/preview', () => {
+  const originalWindow = globalThis.window;
+  try {
+    globalThis.window = { location: { hostname: 'localhost' } };
+    assert.equal(getApiBaseUrl(), LOCAL_API_BASE_URL);
+    assert.equal(getApiBaseUrl(), 'http://localhost:3001/api/v1');
+
+    globalThis.window = { location: { hostname: '127.0.0.1' } };
+    assert.equal(getApiBaseUrl(), 'http://localhost:3001/api/v1');
+
+    globalThis.window = { location: { hostname: 'varzea-futsal.pages.dev' } };
+    assert.equal(getApiBaseUrl(), PRODUCTION_API_BASE_URL);
+    assert.equal(
+      getApiBaseUrl(),
+      'https://varzea-futsal-production.up.railway.app/api/v1',
+    );
+
+    globalThis.window = { location: { hostname: 'varzeafutsal.com.br' } };
+    assert.equal(
+      getApiBaseUrl(),
+      'https://varzea-futsal-production.up.railway.app/api/v1',
+    );
+  } finally {
+    if (originalWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = originalWindow;
+    }
+  }
 });
