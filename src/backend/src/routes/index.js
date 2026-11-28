@@ -77,6 +77,7 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     '/admin/tournaments',
     createAdminTournamentRoutes({
       tournamentService: services.tournamentService,
+      standingsVisionService: services.standingsVisionService,
       authMiddleware,
     }),
   );

@@ -36,8 +36,10 @@ const MATCH_STAGE_LABELS = Object.freeze({
 
 const TOURNAMENT_STATUS_LABELS = Object.freeze({
   scheduled: 'Previsto',
+  upcoming: 'Em breve',
   ongoing: 'Em andamento',
   finished: 'Encerrado',
+  archived: 'Arquivo histórico',
 });
 
 const CREATOR_ROLE_LABELS = Object.freeze({

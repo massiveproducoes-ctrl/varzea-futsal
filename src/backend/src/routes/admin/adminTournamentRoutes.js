@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { createImageUploadMiddleware } from '../../middlewares/uploadMiddleware.js';
+import { standingsVisionService as defaultStandingsVisionService } from '../../services/standingsVisionService.js';
 import { tournamentService as defaultTournamentService } from '../../services/tournamentService.js';
 import {
   parseBody,
@@ -7,14 +9,17 @@ import {
   uuidParamSchema,
 } from '../../validators/commonValidators.js';
 import {
+  createTournamentArchiveSchema,
   createTournamentSchema,
   listTournamentsQuerySchema,
   replaceTournamentEntriesSchema,
+  replaceTournamentStandingsSchema,
   updateTournamentSchema,
 } from '../../validators/tournamentValidators.js';
 
 export function createAdminTournamentRoutes({
   tournamentService = defaultTournamentService,
+  standingsVisionService = defaultStandingsVisionService,
   authMiddleware,
 } = {}) {
   const router = Router();
@@ -67,6 +72,77 @@ export function createAdminTournamentRoutes({
       const body = parseBody(replaceTournamentEntriesSchema, req.body);
       const data = await tournamentService.replaceTournamentEntries(id, body.entries);
       res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/:id/standings', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const data = await tournamentService.getTournamentStandings(id);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/:id/standings', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const body = parseBody(replaceTournamentStandingsSchema, req.body);
+      const data = await tournamentService.replaceTournamentStandings(id, body.rows);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const standingsImageUpload = createImageUploadMiddleware({ fieldName: 'image' });
+
+  router.post(
+    '/:id/parse-standings-image',
+    standingsImageUpload,
+    async (req, res, next) => {
+      try {
+        parseParams(uuidParamSchema, req.params);
+        const data = await standingsVisionService.parseStandingsFromImage({
+          buffer: req.file?.buffer,
+          contentType: req.file?.mimetype,
+        });
+        res.status(200).json({ data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get('/:id/archives', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const data = await tournamentService.listTournamentArchives(id);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/archives', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const body = parseBody(createTournamentArchiveSchema, req.body);
+      const data = await tournamentService.createTournamentArchive(id, body);
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete('/archives/:archiveId', async (req, res, next) => {
+    try {
+      const { id: archiveId } = parseParams(uuidParamSchema, { id: req.params.archiveId });
+      await tournamentService.deleteTournamentArchive(archiveId);
+      res.status(204).send();
     } catch (error) {
       next(error);
     }

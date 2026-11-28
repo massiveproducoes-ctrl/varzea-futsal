@@ -280,11 +280,21 @@ function extractPayloadFromForm(formEl) {
   return payload;
 }
 
-export async function renderSubmitPage({ container }) {
+export async function renderSubmitPage({ container, searchParams }) {
   const pageWrap = el('div', { className: 'container', style: 'max-width:720px;' });
   container.appendChild(pageWrap);
 
-  let selectedType = 'match_result';
+  const prelinkedTournamentId = searchParams?.get('tournamentId') || null;
+  const prelinkedTournamentName = searchParams?.get('tournamentName') || null;
+  const requestedType = searchParams?.get('type');
+  const validTypes = new Set(SUBMISSION_TYPE_OPTIONS.map((o) => o.value));
+
+  let selectedType =
+    requestedType && validTypes.has(requestedType)
+      ? requestedType
+      : prelinkedTournamentId
+        ? 'moment'
+        : 'match_result';
 
   function renderForm() {
     clearNode(pageWrap);
@@ -294,7 +304,14 @@ export async function renderSubmitPage({ container }) {
 
     function updateDynamicFields() {
       clearNode(dynamicFieldsSlot);
-      dynamicFieldsSlot.appendChild(renderDynamicFields(selectedType));
+      const fieldsEl = renderDynamicFields(selectedType);
+      if (prelinkedTournamentName) {
+        const ctxInput = fieldsEl.querySelector('[name="p_context"]');
+        if (ctxInput && !ctxInput.value) ctxInput.value = prelinkedTournamentName;
+        const tourInput = fieldsEl.querySelector('[name="p_tournament_name"]');
+        if (tourInput && !tourInput.value) tourInput.value = prelinkedTournamentName;
+      }
+      dynamicFieldsSlot.appendChild(fieldsEl);
     }
 
     const typeSelect = el(
@@ -399,6 +416,12 @@ export async function renderSubmitPage({ container }) {
           }
 
           const payload = extractPayloadFromForm(formEl);
+          if (prelinkedTournamentId && !payload.tournament_id) {
+            payload.tournament_id = prelinkedTournamentId;
+          }
+          if (prelinkedTournamentName && !payload.tournament_name) {
+            payload.tournament_name = prelinkedTournamentName;
+          }
           if (Object.keys(payload).length === 0) {
             errorBannerSlot.appendChild(
               el('div', {
@@ -444,6 +467,14 @@ export async function renderSubmitPage({ container }) {
       },
       [
         errorBannerSlot,
+        prelinkedTournamentId
+          ? el('div', { className: 'alert-banner', style: 'padding:0.65rem 0.9rem;' }, [
+              el('span', {
+                className: 'text-xs',
+                text: `Vinculado automaticamente ao torneio: ${prelinkedTournamentName || prelinkedTournamentId}`,
+              }),
+            ])
+          : null,
         createField('O que você deseja enviar? *', typeSelect),
         dynamicFieldsSlot,
         el('div', { style: 'border-top:1px solid #242429;padding-top:1rem;' }, [

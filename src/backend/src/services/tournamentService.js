@@ -50,27 +50,61 @@ export function createTournamentService({
     async listTournaments({
       region = 'ALL',
       status = null,
+      city = '',
       search = '',
       page = 1,
       limit = 20,
     } = {}) {
       const stateCodes = getStatesForRegionFilter(region);
+      const statuses =
+        status === 'archived'
+          ? ['archived', 'finished']
+          : status === 'upcoming'
+            ? ['upcoming', 'scheduled']
+            : null;
+
       const { items, total } = await tournamentRepository.findMany({
         stateCodes,
-        status,
+        status: statuses ? null : status,
+        statuses,
+        city,
         search,
         page,
         limit,
       });
 
+      const ids = items.map((t) => t.id).filter(Boolean);
+      const counts =
+        typeof tournamentRepository.findCountsByTournamentIds === 'function'
+          ? await tournamentRepository.findCountsByTournamentIds(ids)
+          : { momentsCount: new Map(), archivesCount: new Map() };
+
       const enriched = items.map((tournament) => {
         const championEntry = (tournament.entries || []).find(
           (entry) => entry.placement === 'champion',
         );
+        const runnerUpEntry = (tournament.entries || []).find(
+          (entry) => entry.placement === 'runner_up',
+        );
         const { entries: _entries, ...rest } = tournament;
+        const championName =
+          championEntry?.team?.name ||
+          (typeof tournament.champion_team === 'string' ? tournament.champion_team : null);
+        const runnerUpName =
+          runnerUpEntry?.team?.name ||
+          (typeof tournament.runner_up_team === 'string' ? tournament.runner_up_team : null);
+
         return {
           ...rest,
-          champion_team: championEntry?.team || null,
+          season_year:
+            tournament.season_year ||
+            (tournament.start_date ? Number(String(tournament.start_date).slice(0, 4)) : null),
+          champion_team:
+            championEntry?.team || (championName ? { name: championName } : null),
+          champion_team_name: championName,
+          runner_up_team_name: runnerUpName,
+          moments_count: counts.momentsCount.get(tournament.id) || 0,
+          archives_count: counts.archivesCount.get(tournament.id) || 0,
         };
       });
 
@@ -92,7 +126,7 @@ export function createTournamentService({
         throw AppError.notFound('Torneio não encontrado.');
       }
 
-      const [entries, matches, momentsResult] = await Promise.all([
+      const [entries, matches, momentsResult, standings, archives] = await Promise.all([
         tournamentRepository.findEntriesByTournamentId(tournament.id),
         matchRepository.findByTournamentId(tournament.id),
         momentRepository.findMany({
@@ -101,6 +135,12 @@ export function createTournamentService({
           page: 1,
           limit: 50,
         }),
+        typeof tournamentRepository.findStandingsByTournamentId === 'function'
+          ? tournamentRepository.findStandingsByTournamentId(tournament.id)
+          : Promise.resolve([]),
+        typeof tournamentRepository.findArchivesByTournamentId === 'function'
+          ? tournamentRepository.findArchivesByTournamentId(tournament.id)
+          : Promise.resolve([]),
       ]);
 
       const byPlacement = (placement) => {
@@ -143,29 +183,52 @@ export function createTournamentService({
       const groupMatches = matches.filter((m) => m.stage === 'group');
 
       const { entries: _rawEntries, ...tournamentCore } = tournament;
+      const championName =
+        podium.champion?.team?.name ||
+        (typeof tournament.champion_team === 'string' ? tournament.champion_team : null);
+      const runnerUpName =
+        podium.runner_up?.team?.name ||
+        (typeof tournament.runner_up_team === 'string' ? tournament.runner_up_team : null);
 
       return {
         ...tournamentCore,
+        season_year:
+          tournament.season_year ||
+          (tournament.start_date ? Number(String(tournament.start_date).slice(0, 4)) : null),
+        champion_team_name: championName,
+        runner_up_team_name: runnerUpName,
         podium,
         awards,
         venue: tournament.venue || null,
         venues,
         broadcaster: tournament.broadcaster || null,
         broadcasters,
+        standings,
+        archives,
+        matches,
         knockout_bracket: knockoutBracket,
         group_matches: groupMatches,
         moments: momentsResult.items || [],
+        moments_count: (momentsResult.items || []).length,
+        archives_count: (archives || []).length,
       };
     },
 
     async createTournament(payload) {
-      if (payload.end_date && payload.end_date < payload.start_date) {
+      if (payload.end_date && payload.start_date && payload.end_date < payload.start_date) {
         throw AppError.unprocessable(
           'A data de término do torneio não pode ser anterior à data de início.',
         );
       }
+      const seasonYear =
+        payload.season_year ||
+        (payload.start_date ? Number(String(payload.start_date).slice(0, 4)) : new Date().getUTCFullYear());
+      const edition = payload.edition || String(seasonYear);
+
       return tournamentRepository.create({
         ...payload,
+        edition,
+        season_year: seasonYear,
         data_origin: 'manual_curation',
       });
     },
@@ -223,6 +286,36 @@ export function createTournamentService({
       }
 
       return tournamentRepository.replaceEntries(tournamentId, entries);
+    },
+
+    async getTournamentStandings(tournamentId) {
+      const existing = await tournamentRepository.findById(tournamentId);
+      if (!existing) throw AppError.notFound('Torneio não encontrado.');
+      return tournamentRepository.findStandingsByTournamentId(tournamentId);
+    },
+
+    async replaceTournamentStandings(tournamentId, rows) {
+      const existing = await tournamentRepository.findById(tournamentId);
+      if (!existing) throw AppError.notFound('Torneio não encontrado.');
+      return tournamentRepository.replaceStandings(tournamentId, rows);
+    },
+
+    async listTournamentArchives(tournamentId) {
+      const existing = await tournamentRepository.findById(tournamentId);
+      if (!existing) throw AppError.notFound('Torneio não encontrado.');
+      return tournamentRepository.findArchivesByTournamentId(tournamentId);
+    },
+
+    async createTournamentArchive(tournamentId, payload) {
+      const existing = await tournamentRepository.findById(tournamentId);
+      if (!existing) throw AppError.notFound('Torneio não encontrado.');
+      return tournamentRepository.createArchive(tournamentId, payload);
+    },
+
+    async deleteTournamentArchive(archiveId) {
+      const removed = await tournamentRepository.removeArchive(archiveId);
+      if (!removed) throw AppError.notFound('Documento do acervo não encontrado.');
+      return true;
     },
   };
 }

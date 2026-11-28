@@ -1,11 +1,33 @@
 export const PORTAL_DEFAULT_NAME = 'Varzea Futsal';
 
-export const TOURNAMENT_STATUSES = Object.freeze(['scheduled', 'ongoing', 'finished']);
+export const TOURNAMENT_STATUSES = Object.freeze([
+  'scheduled',
+  'upcoming',
+  'ongoing',
+  'finished',
+  'archived',
+]);
 
 export const TOURNAMENT_STATUS_LABELS_PT_BR = Object.freeze({
   scheduled: 'Previsto',
+  upcoming: 'Em breve',
   ongoing: 'Em andamento',
   finished: 'Encerrado',
+  archived: 'Arquivo histórico',
+});
+
+export const TOURNAMENT_ARCHIVE_DOC_TYPES = Object.freeze([
+  'scoresheet',
+  'photo',
+  'document',
+  'story',
+]);
+
+export const TOURNAMENT_ARCHIVE_DOC_TYPE_LABELS_PT_BR = Object.freeze({
+  scoresheet: 'Súmula',
+  photo: 'Registro Histórico',
+  document: 'Regulamento / Tabela',
+  story: 'Relato / Memória',
 });
 
 export const MATCH_STATUSES = Object.freeze([

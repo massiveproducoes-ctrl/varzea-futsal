@@ -35,6 +35,8 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
     async findMany({
       stateCodes = null,
       status = null,
+      statuses = null,
+      city = '',
       search = '',
       page = 1,
       limit = 20,
@@ -45,15 +47,22 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       let query = client
         .from('tournaments')
         .select(TOURNAMENT_SELECT, { count: 'exact' })
-        .order('start_date', { ascending: false })
+        .order('start_date', { ascending: false, nullsFirst: false })
         .order('name', { ascending: true });
 
       if (Array.isArray(stateCodes) && stateCodes.length > 0) {
         query = query.in('state_code', stateCodes);
       }
 
-      if (status) {
+      if (Array.isArray(statuses) && statuses.length > 0) {
+        query = query.in('status', statuses);
+      } else if (status) {
         query = query.eq('status', status);
+      }
+
+      const cleanCity = sanitizeSearchTerm(city);
+      if (cleanCity) {
+        query = query.ilike('city', `%${cleanCity}%`);
       }
 
       const term = sanitizeSearchTerm(search);
@@ -201,13 +210,154 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       return this.findEntriesByTournamentId(tournamentId);
     },
 
+    async findCountsByTournamentIds(ids) {
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return { momentsCount: new Map(), archivesCount: new Map() };
+      }
+      const client = getClient();
+      const [momentsRes, archivesRes] = await Promise.all([
+        client
+          .from('moments')
+          .select('tournament_id')
+          .in('tournament_id', ids)
+          .eq('is_available', true),
+        client.from('tournament_archives').select('tournament_id').in('tournament_id', ids),
+      ]);
+
+      const momentsCount = new Map();
+      const archivesCount = new Map();
+
+      if (!momentsRes.error && Array.isArray(momentsRes.data)) {
+        for (const row of momentsRes.data) {
+          momentsCount.set(row.tournament_id, (momentsCount.get(row.tournament_id) || 0) + 1);
+        }
+      }
+      if (!archivesRes.error && Array.isArray(archivesRes.data)) {
+        for (const row of archivesRes.data) {
+          archivesCount.set(row.tournament_id, (archivesCount.get(row.tournament_id) || 0) + 1);
+        }
+      }
+
+      return { momentsCount, archivesCount };
+    },
+
+    async findStandingsByTournamentId(tournamentId) {
+      const client = getClient();
+      const { data, error } = await client
+        .from('tournament_standings')
+        .select('*')
+        .eq('tournament_id', tournamentId)
+        .order('group_name', { ascending: true })
+        .order('position', { ascending: true });
+
+      if (error) {
+        // Gracefully return empty if table hasn't been migrated yet
+        if (error.code === '42P01' || error.code === 'PGRST205') return [];
+        throw mapSupabaseError(error, 'Erro ao buscar tabela de classificação.');
+      }
+      return data || [];
+    },
+
+    async replaceStandings(tournamentId, rows) {
+      const client = getClient();
+      const { error: delError } = await client
+        .from('tournament_standings')
+        .delete()
+        .eq('tournament_id', tournamentId);
+
+      if (delError) {
+        throw mapSupabaseError(delError, 'Erro ao limpar tabela de classificação anterior.');
+      }
+
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return [];
+      }
+
+      const normalized = rows.map((row, index) => {
+        const gf = Number(row.goals_for) || 0;
+        const ga = Number(row.goals_against) || 0;
+        const gd =
+          row.goal_diff !== undefined && row.goal_diff !== null
+            ? Number(row.goal_diff)
+            : gf - ga;
+        return {
+          tournament_id: tournamentId,
+          group_name: String(row.group_name || 'Classificação Geral').trim() || 'Classificação Geral',
+          position: Math.max(1, Number(row.position) || index + 1),
+          team_name: String(row.team_name || '').trim(),
+          played: Math.max(0, Number(row.played) || 0),
+          wins: Math.max(0, Number(row.wins) || 0),
+          draws: Math.max(0, Number(row.draws) || 0),
+          losses: Math.max(0, Number(row.losses) || 0),
+          goals_for: Math.max(0, gf),
+          goals_against: Math.max(0, ga),
+          goal_diff: gd,
+          points: Number(row.points) || 0,
+        };
+      });
+
+      const { data, error: insError } = await client
+        .from('tournament_standings')
+        .insert(normalized)
+        .select('*')
+        .order('group_name', { ascending: true })
+        .order('position', { ascending: true });
+
+      if (insError) {
+        throw mapSupabaseError(insError, 'Erro ao salvar tabela de classificação.');
+      }
+      return data || [];
+    },
+
+    async findArchivesByTournamentId(tournamentId) {
+      const client = getClient();
+      const { data, error } = await client
+        .from('tournament_archives')
+        .select('*')
+        .eq('tournament_id', tournamentId)
+        .order('recorded_year', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return [];
+        throw mapSupabaseError(error, 'Erro ao buscar acervo histórico do torneio.');
+      }
+      return data || [];
+    },
+
+    async createArchive(tournamentId, payload) {
+      const client = getClient();
+      const { data, error } = await client
+        .from('tournament_archives')
+        .insert({ ...payload, tournament_id: tournamentId })
+        .select('*')
+        .single();
+
+      if (error) {
+        throw mapSupabaseError(error, 'Erro ao adicionar documento ao acervo.');
+      }
+      return data;
+    },
+
+    async removeArchive(archiveId) {
+      const client = getClient();
+      const { data, error } = await client
+        .from('tournament_archives')
+        .delete()
+        .eq('id', archiveId)
+        .select('id')
+        .maybeSingle();
+
+      if (error) {
+        throw mapSupabaseError(error, 'Erro ao remover documento do acervo.');
+      }
+      return Boolean(data);
+    },
+
     async create(payload) {
       const client = getClient();
-      const slug = await ensureUniqueSlug(
-        client,
-        'tournaments',
-        `${payload.name}-${payload.edition}`,
-      );
+      const slugBase = payload.slug?.trim() || `${payload.name}-${payload.edition || payload.season_year || ''}`;
+      const slug = await ensureUniqueSlug(client, 'tournaments', slugBase);
 
       const { data, error } = await client
         .from('tournaments')
@@ -223,15 +373,13 @@ export function createTournamentRepository(getClient = getSupabaseAdminClient) {
       const client = getClient();
       const updateData = { ...payload };
 
-      if (payload.name || payload.edition) {
+      if (payload.slug || payload.name || payload.edition) {
         const current = await this.findById(id);
         if (!current) return null;
-        updateData.slug = await ensureUniqueSlug(
-          client,
-          'tournaments',
-          `${payload.name ?? current.name}-${payload.edition ?? current.edition}`,
-          id,
-        );
+        const slugBase =
+          payload.slug?.trim() ||
+          `${payload.name ?? current.name}-${payload.edition ?? current.edition}`;
+        updateData.slug = await ensureUniqueSlug(client, 'tournaments', slugBase, id);
       }
 
       const { data, error } = await client

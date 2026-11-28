@@ -142,9 +142,14 @@ export async function openAdminApprovalModal(
   root.appendChild(loadingBackdrop);
 
   let sub;
+  let tournamentsList = [];
   try {
-    const res = await api.get(`/admin/submissions/${submissionId}`, { auth: true });
-    sub = res.data;
+    const [subRes, tourRes] = await Promise.all([
+      api.get(`/admin/submissions/${submissionId}`, { auth: true }),
+      api.get('/admin/tournaments', { auth: true, query: { limit: 100 } }).catch(() => ({ data: [] })),
+    ]);
+    sub = subRes.data;
+    tournamentsList = tourRes.data || [];
   } catch (error) {
     closeAdminApprovalModal();
     showToast(error.message || 'Erro ao carregar detalhe da submissão.', 'error');
@@ -247,6 +252,23 @@ export async function openAdminApprovalModal(
           ),
         ),
       ]),
+    );
+
+    const tournamentOptionsList = [
+      { value: '', label: 'Nenhum torneio vinculado' },
+      ...tournamentsList.map((t) => ({
+        value: t.id,
+        label: `${t.name} (${t.season_year || t.edition || ''}) · ${t.city}/${t.state_code}`,
+      })),
+    ];
+
+    visualFormGrid.appendChild(
+      makeField(
+        'Vincular ao Torneio (tournament_id)',
+        makeSelect(tournamentOptionsList, workingPayload.tournament_id || '', (val) =>
+          setPayloadField('tournament_id', cleanOptional(val)),
+        ),
+      ),
     );
 
     visualFormGrid.appendChild(

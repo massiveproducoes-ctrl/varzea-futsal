@@ -1,70 +1,104 @@
 import { api } from '../api/apiClient.js';
-import { clearNode, el } from '../utils/dom.js';
-import {
-  formatTournamentPeriod,
-  getTournamentStatusLabel,
-} from '../utils/formatters.js';
-import { createRegionFilter } from '../components/regionFilter.js';
+import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { createEmptyState } from '../components/emptyState.js';
 import { showToast } from '../components/toast.js';
 
-const STATUS_OPTIONS = Object.freeze([
-  { value: '', label: 'Todos os status' },
-  { value: 'ongoing', label: 'Em andamento' },
-  { value: 'finished', label: 'Encerrado' },
-  { value: 'scheduled', label: 'Previsto' },
+const STATUS_TABS = Object.freeze([
+  { value: 'ongoing', label: 'Em Andamento' },
+  { value: 'archived', label: 'Arquivo Histórico' },
+  { value: '', label: 'Todos' },
 ]);
 
-function createTournamentCard(tournament) {
+function renderTournamentStatusBadge(status) {
+  if (status === 'ongoing') {
+    return el('span', { className: 'badge badge--live', text: 'EM ANDAMENTO' });
+  }
+  if (status === 'archived' || status === 'finished') {
+    return el('span', { className: 'badge', text: 'ARQUIVO HISTÓRICO' });
+  }
+  return el('span', { className: 'badge', text: 'EM BREVE' });
+}
+
+function createTournamentEditorialCard(tournament) {
+  const coverSrc = safeUrl(tournament.cover_url);
+  const yearLabel = tournament.season_year || tournament.edition || '';
+  const championName = tournament.champion_team_name || tournament.champion_team?.name || null;
+  const isHistorical = tournament.status === 'archived' || tournament.status === 'finished';
+  const momentsCount = Number(tournament.moments_count) || 0;
+  const archivesCount = Number(tournament.archives_count) || 0;
+
   return el(
     'a',
     {
       href: `/tournaments/${tournament.slug}`,
-      className: 'card card--interactive',
+      className: 'card card--interactive tournament-editorial-card',
       dataset: { link: 'true' },
-      style: 'padding:1rem;display:flex;flex-direction:column;gap:0.65rem;',
     },
     [
-      el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;' }, [
-        el('span', { className: 'badge', text: getTournamentStatusLabel(tournament.status) }),
-        el('span', { className: 'mono text-xs text-muted', text: `${tournament.city}/${tournament.state_code}` }),
-      ]),
-      el('div', {}, [
-        el('h3', { style: 'font-size:1rem;font-weight:600;', text: tournament.name }),
-        el('span', { className: 'mono text-xs text-subtle', text: `Edição ${tournament.edition}` }),
-      ]),
-      el('span', {
-        className: 'mono text-xs text-muted',
-        text: formatTournamentPeriod(tournament.start_date, tournament.end_date),
-      }),
-      tournament.status === 'finished' && tournament.champion_team
-        ? el('div', { style: 'padding-top:0.4rem;border-top:1px solid #242429;' }, [
-            el('span', {
-              className: 'badge badge--champion',
-              text: `Campeão: ${tournament.champion_team.name}`,
+      coverSrc
+        ? el('div', { className: 'tournament-editorial-card__cover' }, [
+            el('img', {
+              src: coverSrc,
+              alt: tournament.name,
+              className: 'tournament-editorial-card__img',
+              loading: 'lazy',
             }),
           ])
         : null,
+      el('div', { className: 'tournament-editorial-card__body' }, [
+        el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;' }, [
+          renderTournamentStatusBadge(tournament.status),
+          el('span', {
+            className: 'mono text-xs text-muted',
+            text: [tournament.city, tournament.state_code].filter(Boolean).join('/'),
+          }),
+        ]),
+        el('div', {}, [
+          el('h3', { className: 'tournament-editorial-card__title', text: tournament.name }),
+          yearLabel
+            ? el('span', { className: 'mono text-xs text-subtle', text: `Temporada / Edição ${yearLabel}` })
+            : null,
+        ]),
+        tournament.description
+          ? el('p', {
+              className: 'text-xs text-muted tournament-editorial-card__desc',
+              text: tournament.description,
+            })
+          : null,
+        isHistorical && championName
+          ? el('div', {}, [
+              el('span', {
+                className: 'badge badge--champion',
+                text: `Campeão: ${championName}`,
+              }),
+            ])
+          : null,
+        el('div', { className: 'tournament-editorial-card__counts mono text-xs text-subtle' }, [
+          el('span', {
+            text: `${momentsCount} ${momentsCount === 1 ? 'lance registrado' : 'lances registrados'} • ${archivesCount} ${archivesCount === 1 ? 'documento' : 'documentos'}`,
+          }),
+        ]),
+      ]),
     ],
   );
 }
 
 export async function renderTournamentsPage({ container, searchParams }) {
   const state = {
-    region: (searchParams?.get('region') || 'ALL').toUpperCase(),
-    status: searchParams?.get('status') || '',
+    status: searchParams?.has('status') ? searchParams.get('status') || '' : '',
+    city: searchParams?.get('city') || '',
     search: searchParams?.get('search') || '',
   };
 
   const pageWrap = el('div', { className: 'container' });
   const listArea = el('div');
 
-  let searchDebounce = null;
+  let filterDebounce = null;
 
   function syncUrl() {
     const params = new URLSearchParams();
-    if (state.region && state.region !== 'ALL') params.set('region', state.region);
     if (state.status) params.set('status', state.status);
+    if (state.city.trim()) params.set('city', state.city.trim());
     if (state.search.trim()) params.set('search', state.search.trim());
     const qs = params.toString();
     window.history.replaceState({}, '', qs ? `/tournaments?${qs}` : '/tournaments');
@@ -73,18 +107,20 @@ export async function renderTournamentsPage({ container, searchParams }) {
   async function loadList() {
     clearNode(listArea);
     listArea.appendChild(
-      el('div', { className: 'cards-grid' }, [
-        el('div', { className: 'skeleton', style: 'min-height:140px;' }),
-        el('div', { className: 'skeleton', style: 'min-height:140px;' }),
+      el('div', { className: 'cards-grid cards-grid--3' }, [
+        el('div', { className: 'skeleton', style: 'min-height:190px;' }),
+        el('div', { className: 'skeleton', style: 'min-height:190px;' }),
+        el('div', { className: 'skeleton', style: 'min-height:190px;' }),
       ]),
     );
 
     try {
       const { data } = await api.get('/tournaments', {
         query: {
-          region: state.region,
           status: state.status || undefined,
+          city: state.city.trim() || undefined,
           search: state.search.trim() || undefined,
+          limit: 50,
         },
       });
 
@@ -96,8 +132,8 @@ export async function renderTournamentsPage({ container, searchParams }) {
           createEmptyState({
             title: 'Nenhum torneio encontrado',
             description:
-              'Não encontramos competições para este filtro. Cadastre um torneio da sua cidade enviando o link ou print de prova.',
-            ctaLabel: 'Enviar torneio com prova',
+              'Não encontramos competições para este filtro. Cadastre um torneio atual ou envie documentos de um campeonato histórico!',
+            ctaLabel: 'Enviar torneio ou documento',
             ctaHref: '/submit',
           }),
         );
@@ -108,7 +144,7 @@ export async function renderTournamentsPage({ container, searchParams }) {
         el(
           'div',
           { className: 'cards-grid cards-grid--3' },
-          items.map((item) => createTournamentCard(item)),
+          items.map((item) => createTournamentEditorialCard(item)),
         ),
       );
     } catch (error) {
@@ -129,9 +165,19 @@ export async function renderTournamentsPage({ container, searchParams }) {
     }
   }
 
+  const controlsSlot = el('div');
+
   function renderControls() {
-    const header = el('div', { className: 'section-header' }, [
-      el('h1', { className: 'section-title', text: 'Diretório de Torneios' }),
+    clearNode(controlsSlot);
+
+    const header = el('div', { className: 'section-header', style: 'flex-wrap:wrap;' }, [
+      el('div', {}, [
+        el('h1', { className: 'section-title', text: 'Torneios & Arquivo Histórico' }),
+        el('p', {
+          className: 'text-xs text-muted',
+          text: 'Cobertura ao vivo da temporada e acervo documental do futsal de várzea.',
+        }),
+      ]),
       el('a', {
         href: '/submit',
         className: 'btn btn--primary btn--sm',
@@ -140,69 +186,66 @@ export async function renderTournamentsPage({ container, searchParams }) {
       }),
     ]);
 
-    const searchInput = el('input', {
-      type: 'search',
-      className: 'input',
-      value: state.search,
-      placeholder: 'Buscar por nome ou cidade do torneio...',
-      'aria-label': 'Buscar torneios por nome ou cidade',
-      onInput: (event) => {
-        state.search = event.target.value;
-        window.clearTimeout(searchDebounce);
-        searchDebounce = window.setTimeout(() => {
-          syncUrl();
-          loadList();
-        }, 280);
-      },
-    });
-
-    const statusRow = el('div', { className: 'chip-row', role: 'group', 'aria-label': 'Status do torneio' });
-    for (const opt of STATUS_OPTIONS) {
-      const active = state.status === opt.value;
+    const statusRow = el('div', { className: 'chip-row', role: 'group', 'aria-label': 'Filtro de competições' });
+    for (const tab of STATUS_TABS) {
+      const isActive = state.status === tab.value;
       statusRow.appendChild(
         el('button', {
           type: 'button',
-          className: `chip ${active ? 'chip--active' : ''}`.trim(),
-          text: opt.label,
+          className: `chip ${isActive ? 'chip--active' : ''}`.trim(),
+          'aria-pressed': String(isActive),
+          text: tab.label,
           onClick: () => {
-            if (state.status === opt.value) return;
-            state.status = opt.value;
+            if (state.status === tab.value) return;
+            state.status = tab.value;
             syncUrl();
-            rebuild();
+            renderControls();
             loadList();
           },
         }),
       );
     }
 
-    return el('div', { className: 'filter-toolbar' }, [
-      header,
-      searchInput,
-      createRegionFilter({
-        activeRegion: state.region,
-        onChange: (nextRegion) => {
-          if (state.region === nextRegion) return;
-          state.region = nextRegion;
-          syncUrl();
-          rebuild();
-          loadList();
+    const filterInputs = el('div', { className: 'form-grid-2', style: 'margin-bottom:1rem;' }, [
+      el('input', {
+        type: 'search',
+        className: 'input',
+        value: state.city,
+        placeholder: 'Filtrar por cidade (ex.: Benevides, Belém, Itaituba)...',
+        'aria-label': 'Filtrar torneios por cidade',
+        onInput: (e) => {
+          state.city = e.target.value;
+          window.clearTimeout(filterDebounce);
+          filterDebounce = window.setTimeout(() => {
+            syncUrl();
+            loadList();
+          }, 260);
         },
       }),
-      statusRow,
+      el('input', {
+        type: 'search',
+        className: 'input',
+        value: state.search,
+        placeholder: 'Buscar por nome ou edição...',
+        'aria-label': 'Buscar torneios por nome ou edição',
+        onInput: (e) => {
+          state.search = e.target.value;
+          window.clearTimeout(filterDebounce);
+          filterDebounce = window.setTimeout(() => {
+            syncUrl();
+            loadList();
+          }, 260);
+        },
+      }),
     ]);
-  }
 
-  const controlsSlot = el('div');
-
-  function rebuild() {
-    clearNode(controlsSlot);
-    controlsSlot.appendChild(renderControls());
+    controlsSlot.appendChild(el('div', { className: 'filter-toolbar' }, [header, statusRow, filterInputs]));
   }
 
   pageWrap.appendChild(controlsSlot);
   pageWrap.appendChild(listArea);
   container.appendChild(pageWrap);
 
-  rebuild();
+  renderControls();
   await loadList();
 }

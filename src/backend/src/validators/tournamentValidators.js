@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import {
+  TOURNAMENT_ARCHIVE_DOC_TYPES,
   TOURNAMENT_PLACEMENTS,
   TOURNAMENT_STATUSES,
 } from '../constants/domain.js';
 import {
   optionalSearchSchema,
+  optionalUrlSchema,
   optionalUuidSchema,
   paginationFields,
   regionQuerySchema,
@@ -21,10 +23,11 @@ export const listTournamentsQuerySchema = z.object({
   status: z
     .enum(TOURNAMENT_STATUSES, {
       errorMap: () => ({
-        message: 'Status de torneio inválido. Use scheduled, ongoing ou finished.',
+        message: 'Status de torneio inválido. Use scheduled, upcoming, ongoing, finished ou archived.',
       }),
     })
     .optional(),
+  city: optionalSearchSchema,
   search: optionalSearchSchema,
   ...paginationFields,
 });
@@ -35,18 +38,22 @@ export const createTournamentSchema = z.object({
     .trim()
     .min(2, 'O nome do torneio deve ter pelo menos 2 caracteres.')
     .max(140, 'Nome do torneio muito longo.'),
-  edition: z
-    .string({ required_error: 'Informe a edição ou ano do torneio.' })
-    .trim()
-    .min(1, 'Informe a edição ou ano do torneio.')
-    .max(40, 'Edição muito longa.'),
+  slug: z.string().trim().max(160).optional(),
+  edition: z.string().trim().max(40, 'Edição muito longa.').optional(),
+  season_year: z.preprocess(
+    (val) => (val === '' || val === null || val === undefined ? undefined : val),
+    z.coerce.number().int().min(1950).max(2100).optional(),
+  ),
   city: z
     .string({ required_error: 'Informe a cidade.' })
     .trim()
     .min(2, 'A cidade deve ter pelo menos 2 caracteres.')
     .max(100, 'Cidade muito longa.'),
-  state_code: stateCodeSchema,
-  start_date: isoDateSchema,
+  state_code: stateCodeSchema.default('PA'),
+  start_date: z.preprocess(
+    (val) => (val === '' ? null : val),
+    isoDateSchema.nullable().optional(),
+  ),
   end_date: z.preprocess(
     (val) => (val === '' ? null : val),
     isoDateSchema.nullable().optional(),
@@ -55,7 +62,10 @@ export const createTournamentSchema = z.object({
     .enum(TOURNAMENT_STATUSES, {
       errorMap: () => ({ message: 'Status de torneio inválido.' }),
     })
-    .default('scheduled'),
+    .default('ongoing'),
+  cover_url: optionalUrlSchema,
+  champion_team: z.string().trim().max(120).nullable().optional(),
+  runner_up_team: z.string().trim().max(120).nullable().optional(),
   venue_id: optionalUuidSchema,
   broadcaster_creator_id: optionalUuidSchema,
   top_scorer_player_id: optionalUuidSchema,
@@ -64,7 +74,7 @@ export const createTournamentSchema = z.object({
     z.coerce.number().int().min(0, 'Gols devem ser >= 0.').nullable().optional(),
   ),
   mvp_player_id: optionalUuidSchema,
-  description: z.string().trim().max(1000).nullable().optional(),
+  description: z.string().trim().max(2500).nullable().optional(),
 });
 
 export const updateTournamentSchema = createTournamentSchema
@@ -86,4 +96,44 @@ const entryItemSchema = z.object({
 
 export const replaceTournamentEntriesSchema = z.object({
   entries: z.array(entryItemSchema),
+});
+
+const standingRowSchema = z.object({
+  group_name: z.string().trim().min(1).max(80).default('Classificação Geral'),
+  position: z.coerce.number().int().min(1).default(1),
+  team_name: z.string().trim().min(1, 'Informe o nome do time.').max(120),
+  played: z.coerce.number().int().min(0).default(0),
+  wins: z.coerce.number().int().min(0).default(0),
+  draws: z.coerce.number().int().min(0).default(0),
+  losses: z.coerce.number().int().min(0).default(0),
+  goals_for: z.coerce.number().int().min(0).default(0),
+  goals_against: z.coerce.number().int().min(0).default(0),
+  goal_diff: z.coerce.number().int().optional(),
+  points: z.coerce.number().int().default(0),
+});
+
+export const replaceTournamentStandingsSchema = z.object({
+  rows: z.array(standingRowSchema),
+});
+
+export const createTournamentArchiveSchema = z.object({
+  doc_type: z
+    .enum(TOURNAMENT_ARCHIVE_DOC_TYPES, {
+      errorMap: () => ({
+        message: 'Tipo de documento inválido. Use scoresheet, photo, document ou story.',
+      }),
+    })
+    .default('scoresheet'),
+  title: z
+    .string({ required_error: 'Informe o título do documento.' })
+    .trim()
+    .min(2, 'O título deve ter pelo menos 2 caracteres.')
+    .max(200, 'Título muito longo.'),
+  media_url: optionalUrlSchema,
+  source_credit: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(3000).nullable().optional(),
+  recorded_year: z.preprocess(
+    (val) => (val === '' || val === null || val === undefined ? null : val),
+    z.coerce.number().int().min(1950).max(2100).nullable().optional(),
+  ),
 });

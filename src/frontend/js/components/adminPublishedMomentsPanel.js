@@ -27,7 +27,7 @@ function appendCacheBuster(url, cacheBust) {
 
 export function createPublishedMomentRow(
   initialMoment,
-  { onEdit = null, onDeleted = null, onUpdated = null } = {},
+  { tournaments = [], onEdit = null, onDeleted = null, onUpdated = null } = {},
 ) {
   let moment = { ...initialMoment };
   let cacheBust = null;
@@ -252,6 +252,25 @@ export function createPublishedMomentRow(
     const isLiveToggle = el('input', { type: 'checkbox' });
     isLiveToggle.checked = Boolean(moment.is_live);
 
+    const tournamentSelect = el(
+      'select',
+      {
+        className: 'select',
+        style: 'min-height:32px;padding:0.25rem 0.5rem;font-size:0.75rem;max-width:220px;',
+        'aria-label': `Vincular torneio de ${moment.title}`,
+      },
+      [
+        el('option', { value: '', selected: !moment.tournament_id, text: 'Sem torneio' }),
+        ...tournaments.map((t) =>
+          el('option', {
+            value: t.id,
+            selected: String(t.id) === String(moment.tournament_id || ''),
+            text: `${t.name} (${t.season_year || t.edition || ''})`,
+          }),
+        ),
+      ],
+    );
+
     const saveFormatBtn = el('button', {
       type: 'button',
       className: 'btn btn--secondary btn--sm',
@@ -266,11 +285,12 @@ export function createPublishedMomentRow(
               content_type: contentTypeSelect.value,
               card_size: cardSizeSelect.value,
               is_live: isLiveToggle.checked,
+              tournament_id: tournamentSelect.value || null,
             },
             { auth: true },
           );
           moment = { ...moment, ...(data || {}) };
-          showToast('Formato do card atualizado!', 'success');
+          showToast('Formato e vínculo do vídeo atualizados!', 'success');
           render();
           if (typeof onUpdated === 'function') onUpdated(moment);
         } catch (err) {
@@ -291,6 +311,12 @@ export function createPublishedMomentRow(
           el('span', { className: 'field__label', text: 'Card Bento' }),
           cardSizeSelect,
         ]),
+        tournaments.length > 0
+          ? el('label', { className: 'admin-moment-start-field' }, [
+              el('span', { className: 'field__label', text: 'Vincular ao Torneio' }),
+              tournamentSelect,
+            ])
+          : null,
         el(
           'label',
           {
@@ -345,11 +371,12 @@ export async function mountAdminPublishedMomentsPanel(
 
   async function loadAndRender() {
     try {
-      const { data } = await api.get('/admin/moments', {
-        auth: true,
-        query: { limit: 100 },
-      });
-      const moments = data || [];
+      const [momentsRes, tournamentsRes] = await Promise.all([
+        api.get('/admin/moments', { auth: true, query: { limit: 100 } }),
+        api.get('/admin/tournaments', { auth: true, query: { limit: 100 } }).catch(() => ({ data: [] })),
+      ]);
+      const moments = momentsRes.data || [];
+      const tournaments = tournamentsRes.data || [];
       const withPreviewCount = moments.filter((m) => Boolean(safeUrl(m.preview_url))).length;
 
       clearNode(container);
@@ -397,6 +424,7 @@ export async function mountAdminPublishedMomentsPanel(
         { className: 'form-stack', style: 'gap:0.75rem;' },
         moments.map((mom) =>
           createPublishedMomentRow(mom, {
+            tournaments,
             onDeleted: async () => {
               if (typeof onMutated === 'function') await onMutated();
               await loadAndRender();

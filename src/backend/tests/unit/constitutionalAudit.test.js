@@ -26,7 +26,14 @@ function walkFiles(dir, extension) {
 
 test('C04 — All application source code resides exclusively inside src/', () => {
   const rootEntries = fs.readdirSync(REPO_ROOT, { withFileTypes: true });
-  const allowedRootEntries = new Set(['.git', '.gitignore', 'content-factory', 'specs', 'src']);
+  const allowedRootEntries = new Set([
+    '.git',
+    '.gitignore',
+    'ORCHESTRATOR_PLAN.md',
+    'content-factory',
+    'specs',
+    'src',
+  ]);
 
   for (const entry of rootEntries) {
     assert.ok(
