@@ -248,10 +248,20 @@ export function parseYouTubeRssXml(xml, limit = MAX_ITEMS_PER_PROFILE) {
 }
 
 export function isCookieExpiredError(error) {
-  const text = `${error?.message || ''} ${error?.stderr || ''} ${error?.stdout || ''}`.toLowerCase();
+  // Ignore the echoed command line ("Command failed: yt-dlp ... --cookies /tmp/x/cookies.txt ...")
+  // so the mere presence of the --cookies flag is never read as "cookie expired".
+  const text = `${error?.message || ''} ${error?.stderr || ''} ${error?.stdout || ''}`
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*command failed:/i.test(line))
+    .join('\n')
+    .replace(/--cookies\s+\S+/gi, '')
+    .replace(/\S*cookies\.txt/gi, '')
+    .toLowerCase();
   return (
     text.includes('login required') ||
-    text.includes('cookies') ||
+    /\buse --cookies\b|\bcookies (are|have) (expired|invalid)|\bpass(ing)? cookies\b|\bcookies-from-browser\b|\bfresh cookies\b/.test(
+      `${error?.message || ''} ${error?.stderr || ''}`.toLowerCase(),
+    ) ||
     text.includes('sign in') ||
     text.includes('checkpoint') ||
     text.includes('challenge_required') ||

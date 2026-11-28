@@ -145,3 +145,17 @@ test('Apify instagram-scraper: first scan of a profile asks only for the last da
   assert.equal(summary.queued_items, 1);
   assert.equal(queued[0].payload.external_url, 'https://www.instagram.com/reel/Novo000001/');
 });
+
+test('isCookieExpiredError ignores the echoed --cookies flag but still detects real auth errors', async () => {
+  const { isCookieExpiredError } = await import('../../src/services/radarWorkerService.js');
+  const unsupported = new Error(
+    'Command failed: yt-dlp --flat-playlist --dump-json --cookies /tmp/vf-radar-1/cookies.txt https://www.instagram.com/x/reels/\nERROR: Unsupported URL: https://www.instagram.com/x/reels/',
+  );
+  assert.equal(isCookieExpiredError(unsupported), false);
+
+  const loginRequired = new Error(
+    'Command failed: yt-dlp --cookies /tmp/c/cookies.txt https://www.instagram.com/reel/abc/\nERROR: [Instagram] abc: Requested content is not available, rate-limit reached or login required. Use --cookies, --cookies-from-browser, --username and --password',
+  );
+  assert.equal(isCookieExpiredError(loginRequired), true);
+  assert.equal(isCookieExpiredError(new Error('HTTP Error 401: Unauthorized')), true);
+});
