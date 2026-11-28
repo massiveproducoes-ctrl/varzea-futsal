@@ -13,7 +13,7 @@ import { mountAdminEditorialPanel } from '../components/adminEditorialPanel.js';
 import { mountAdminPublishedMomentsPanel } from '../components/adminPublishedMomentsPanel.js';
 import { mountAdminRadarPanel } from '../components/adminRadarPanel.js';
 import { mountAdminSocialFactoryPanel } from '../components/adminSocialFactoryPanel.js';
-import { mountAdminTournamentsArchivePanel } from '../components/adminTournamentsArchivePanel.js';
+import { mountAdminTournamentPanel } from '../components/adminTournamentPanel.js';
 import {
   getShortSubmissionTypeLabel,
   getSubmissionOriginBadgeText,
@@ -415,7 +415,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
   }
 
   async function renderTournamentsArchiveTab() {
-    await mountAdminTournamentsArchivePanel(tabContentSlot, {
+    await mountAdminTournamentPanel(tabContentSlot, {
       onMutated: refreshDashboardSummary,
     });
   }

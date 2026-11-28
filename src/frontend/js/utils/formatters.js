@@ -82,6 +82,13 @@ const SUBMISSION_TYPE_LABELS = Object.freeze({
   venue: 'Ginásio',
 });
 
+export const TOURNAMENT_ARCHIVE_DOC_TYPE_LABELS_PT_BR = Object.freeze({
+  scoresheet: 'Súmula',
+  photo: 'Registro Histórico',
+  document: 'Regulamento / Tabela',
+  story: 'Relato / Memória',
+});
+
 export function formatDuration(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = String(Math.floor(total / 60)).padStart(2, '0');
@@ -161,6 +168,10 @@ export function getTrophyLabel(code) {
 
 export function getSubmissionTypeLabel(code) {
   return SUBMISSION_TYPE_LABELS[code] || code || 'Envio';
+}
+
+export function getArchiveDocTypeLabel(docType) {
+  return TOURNAMENT_ARCHIVE_DOC_TYPE_LABELS_PT_BR[docType] || 'Documento';
 }
 
 // CB04: distinguish homonym players by nickname + full_name (when available) + city/UF

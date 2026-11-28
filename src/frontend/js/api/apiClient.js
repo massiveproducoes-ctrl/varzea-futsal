@@ -119,3 +119,37 @@ export const api = {
   postForm: (path, formData, opts = {}) =>
     apiRequest(path, { ...opts, method: 'POST', formData }),
 };
+
+export function getMoment(id) {
+  return api.get(`/moments/${encodeURIComponent(id)}`);
+}
+
+export function getMatchMoments(id) {
+  return api.get(`/matches/${encodeURIComponent(id)}/moments`);
+}
+
+export function reactToMoment(id, kind) {
+  return api.post(`/moments/${encodeURIComponent(id)}/react`, { kind });
+}
+
+export function getTournamentStandings(slug) {
+  return api.get(`/tournaments/${encodeURIComponent(slug)}/standings`);
+}
+
+export function getTournamentArchives(slug, docType = null) {
+  return api.get(`/tournaments/${encodeURIComponent(slug)}/archives`, {
+    query: docType ? { doc_type: docType } : null,
+  });
+}
+
+export function getHistoricalArchive() {
+  return api.get('/tournaments/archive');
+}
+
+export function parseStandingsImage(tournamentId, formData) {
+  return api.postForm(
+    `/admin/tournaments/${encodeURIComponent(tournamentId)}/standings/parse-image`,
+    formData,
+    { auth: true },
+  );
+}
