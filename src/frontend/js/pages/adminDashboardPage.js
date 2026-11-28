@@ -11,6 +11,7 @@ import {
   getSubmissionTypeLabel,
 } from '../utils/formatters.js';
 import { showToast } from '../components/toast.js';
+import { mountAdminEditorialPanel } from '../components/adminEditorialPanel.js';
 
 const STATUS_FILTER_OPTIONS = Object.freeze([
   { value: 'pending', label: 'Pendentes' },
@@ -535,17 +536,11 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     await loadSubmissions();
   }
 
-  async function renderEditorialTab() {
-    clearNode(tabContentSlot);
-    tabContentSlot.appendChild(
-      el('div', { className: 'card empty-state' }, [
-        el('h3', { text: 'Gestão Editorial Direta' }),
-        el('p', {
-          className: 'text-sm text-muted',
-          text: 'Módulo de cadastro e edição direta será conectado na tarefa T22.',
-        }),
-      ]),
-    );
+  async function renderEditorialTab(initialSection = 'tournaments') {
+    await mountAdminEditorialPanel(tabContentSlot, {
+      initialSection,
+      onMutated: refreshDashboardSummary,
+    });
   }
 
   const tabsBar = el('div', { className: 'tabs', role: 'tablist' });
