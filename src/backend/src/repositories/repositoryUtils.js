@@ -71,6 +71,26 @@ export function mapSupabaseError(error, fallbackMessage = 'Erro ao acessar os da
   if (code === '22P02') {
     return AppError.badRequest('Identificador ou formato de parâmetro inválido.');
   }
+  if (code === '23502') {
+    const column = /column "([^"]+)"/.exec(error.message || '')?.[1];
+    const err = AppError.unprocessable(
+      column
+        ? `Campo obrigatório ausente: "${column}". Preencha-o antes de publicar.`
+        : 'Um campo obrigatório não foi preenchido.',
+    );
+    err.cause = error;
+    return err;
+  }
+  if (code === 'PGRST204') {
+    const column = /'([^']+)' column/.exec(error.message || '')?.[1];
+    const err = AppError.badRequest(
+      column
+        ? `O campo "${column}" não existe neste cadastro. Remova-o do payload e tente novamente.`
+        : 'O payload contém um campo que não existe neste cadastro.',
+    );
+    err.cause = error;
+    return err;
+  }
   if (code === 'PGRST116') {
     return AppError.notFound('Registro não encontrado.');
   }

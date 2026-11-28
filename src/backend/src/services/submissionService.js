@@ -22,42 +22,68 @@ const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
   moment: 'moment',
 });
 
-// Real columns of public.moments that an approval may write (migrations 001–010).
-// Anything else in a submission payload (tournament_name, match_label, city, type,
-// entity_type, ...) is contributor context only and must never reach the insert,
-// otherwise Supabase rejects it ("Could not find the 'tournament_name' column").
-const MOMENT_WRITABLE_COLUMNS = Object.freeze([
-  'title',
-  'category',
-  'external_url',
-  'embed_url',
-  'platform',
-  'thumbnail_url',
-  'duration_seconds',
-  'creator_id',
-  'creator_name',
-  'tournament_id',
-  'match_id',
-  'player_id',
-  'state_code',
-  'is_featured',
-  'is_available',
-  'published_at',
-  'data_origin',
-  'context',
-  'preview_url',
-  'content_type',
-  'card_size',
-  'is_live',
-  'social_caption',
-  'source_url_canonical',
-]);
+// Real, writable columns of each target table (migrations 001–010).
+// Public submission forms carry extra contributor-context fields (details,
+// tournament_name, team_name, home_team, city on moments, type, entity_type...).
+// Those stay on the submission record for the curator, but must NEVER reach the
+// Supabase insert/update, otherwise PostgREST rejects the whole approval with
+// PGRST204 "Could not find the '<field>' column of '<table>' in the schema cache".
+const ENTITY_WRITABLE_COLUMNS = Object.freeze({
+  moment: Object.freeze([
+    'title', 'category', 'external_url', 'embed_url', 'platform', 'thumbnail_url',
+    'duration_seconds', 'creator_id', 'creator_name', 'tournament_id', 'match_id',
+    'player_id', 'state_code', 'is_featured', 'is_available', 'published_at',
+    'data_origin', 'context', 'preview_url', 'content_type', 'card_size', 'is_live',
+    'social_caption', 'source_url_canonical',
+  ]),
+  tournament: Object.freeze([
+    'name', 'edition', 'slug', 'city', 'state_code', 'start_date', 'end_date', 'status',
+    'venue_id', 'broadcaster_creator_id', 'top_scorer_player_id', 'top_scorer_goals',
+    'mvp_player_id', 'description', 'data_origin', 'season_year', 'cover_url',
+    'champion_team', 'runner_up_team',
+  ]),
+  match_result: Object.freeze([
+    'tournament_id', 'stage', 'bracket_slot', 'next_match_id', 'home_team_id',
+    'away_team_id', 'home_score', 'away_score', 'home_penalty_score', 'away_penalty_score',
+    'tiebreaker_note', 'winner_team_id', 'status', 'live_started_at', 'kickoff_at',
+    'venue_id', 'broadcaster_creator_id', 'fallback_state_code', 'summary_notes',
+    'summary_events', 'data_origin',
+  ]),
+  player: Object.freeze([
+    'nickname', 'full_name', 'slug', 'position', 'city', 'state_code', 'current_team_id',
+    'avatar_url', 'social_url', 'data_origin',
+  ]),
+  creator: Object.freeze([
+    'name', 'slug', 'handle', 'role', 'city', 'state_code', 'avatar_url', 'external_url',
+    'bio', 'is_featured', 'data_origin',
+  ]),
+  venue: Object.freeze([
+    'name', 'slug', 'city', 'state_code', 'neighborhood', 'address_reference', 'photo_url',
+    'data_origin',
+  ]),
+});
 
-const MOMENT_OPTIONAL_FK_FIELDS = Object.freeze({
+// Public form field -> real column (only applied when the real column is empty)
+const ENTITY_FIELD_ALIASES = Object.freeze({
+  tournament: Object.freeze({ details: 'description' }),
+  match_result: Object.freeze({ notes: 'summary_notes', tiebreaker: 'tiebreaker_note' }),
+  moment: Object.freeze({ description: 'context' }),
+});
+
+const OPTIONAL_FK_LABELS = Object.freeze({
   tournament_id: 'Torneio vinculado',
   match_id: 'Partida vinculada',
   player_id: 'Jogador vinculado',
   creator_id: 'Criador vinculado',
+  venue_id: 'Ginásio vinculado',
+  broadcaster_creator_id: 'Canal de transmissão',
+  top_scorer_player_id: 'Artilheiro',
+  mvp_player_id: 'MVP',
+  next_match_id: 'Próxima partida',
+  home_team_id: 'Equipe mandante',
+  away_team_id: 'Equipe visitante',
+  winner_team_id: 'Equipe vencedora',
+  current_team_id: 'Equipe atual',
 });
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,23 +95,39 @@ function normalizeOptionalId(value) {
   return trimmed;
 }
 
-export function sanitizeMomentEntityPayload(payload = {}) {
+function isBlank(value) {
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+}
+
+export function sanitizeEntityPayload(submissionType, payload = {}) {
+  const columns = ENTITY_WRITABLE_COLUMNS[submissionType];
+  if (!columns) return { ...payload };
+
+  const source = { ...payload };
+  const aliases = ENTITY_FIELD_ALIASES[submissionType] || {};
+  for (const [from, to] of Object.entries(aliases)) {
+    if (!isBlank(source[from]) && isBlank(source[to])) {
+      source[to] = typeof source[from] === 'string' ? source[from].trim() : source[from];
+    }
+  }
+
   const sanitized = {};
-  for (const key of MOMENT_WRITABLE_COLUMNS) {
-    if (payload[key] !== undefined) sanitized[key] = payload[key];
+  for (const key of columns) {
+    if (source[key] !== undefined) sanitized[key] = source[key];
   }
 
   const invalid = [];
-  for (const [field, label] of Object.entries(MOMENT_OPTIONAL_FK_FIELDS)) {
-    if (!(field in sanitized)) continue;
-    const normalized = normalizeOptionalId(sanitized[field]);
+  for (const key of Object.keys(sanitized)) {
+    if (!key.endsWith('_id')) continue;
+    const normalized = normalizeOptionalId(sanitized[key]);
     if (normalized !== null && !UUID_REGEX.test(normalized)) {
+      const label = OPTIONAL_FK_LABELS[key] || key;
       invalid.push({
-        field,
+        field: key,
         message: `${label} inválido: selecione um item da lista ou deixe em branco.`,
       });
     }
-    sanitized[field] = normalized;
+    sanitized[key] = normalized;
   }
 
   if (invalid.length > 0) {
@@ -93,6 +135,10 @@ export function sanitizeMomentEntityPayload(payload = {}) {
   }
 
   return sanitized;
+}
+
+export function sanitizeMomentEntityPayload(payload = {}) {
+  return sanitizeEntityPayload('moment', payload);
 }
 
 export function createSubmissionService({
@@ -150,7 +196,6 @@ export function createSubmissionService({
       if (!cleanPayload.source_url_canonical) {
         cleanPayload.source_url_canonical = canonicalizeMediaUrl(cleanPayload.external_url);
       }
-      return sanitizeMomentEntityPayload(cleanPayload);
     }
 
     if (submissionType === 'match_result') {
@@ -161,7 +206,7 @@ export function createSubmissionService({
       }
     }
 
-    return cleanPayload;
+    return sanitizeEntityPayload(submissionType, cleanPayload);
   }
 
   return {

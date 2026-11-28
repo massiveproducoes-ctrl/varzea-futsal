@@ -431,3 +431,176 @@ test('POST /admin/submissions/:id/approve with a malformed tournament_id returns
   assert.equal(published.length, 0);
   assert.equal(store.get(SUB_VIDEO_NO_TOURNAMENT).status, 'pending');
 });
+
+// ---------------------------------------------------------------------------
+// Regression (prod PGRST204): approving a TOURNAMENT submission whose public
+// form sent "details" must map it to "description" and never send unknown columns
+// ---------------------------------------------------------------------------
+const SUB_TOURNAMENT = '9d3f5bdd-2337-45b1-a6d7-64c19491bcb3';
+const SUB_MATCH = '9d3f5bdd-2337-45b1-a6d7-64c19491bcb4';
+const TOURNAMENTS_COLUMNS = new Set([
+  'name', 'edition', 'slug', 'city', 'state_code', 'start_date', 'end_date', 'status',
+  'venue_id', 'broadcaster_creator_id', 'top_scorer_player_id', 'top_scorer_goals',
+  'mvp_player_id', 'description', 'data_origin', 'season_year', 'cover_url',
+  'champion_team', 'runner_up_team',
+]);
+const MATCHES_COLUMNS = new Set([
+  'tournament_id', 'stage', 'bracket_slot', 'next_match_id', 'home_team_id', 'away_team_id',
+  'home_score', 'away_score', 'home_penalty_score', 'away_penalty_score', 'tiebreaker_note',
+  'winner_team_id', 'status', 'live_started_at', 'kickoff_at', 'venue_id',
+  'broadcaster_creator_id', 'fallback_state_code', 'summary_notes', 'summary_events',
+  'data_origin',
+]);
+
+function strictRepo(table, columns, sink) {
+  const check = (payload) => {
+    for (const key of Object.keys(payload)) {
+      if (!columns.has(key)) {
+        const err = new Error(`Could not find the '${key}' column of '${table}' in the schema cache`);
+        err.code = 'PGRST204';
+        throw err;
+      }
+    }
+  };
+  return {
+    async create(payload) {
+      check(payload);
+      const created = { id: '60000000-0000-4000-8000-0000000000b1', ...payload };
+      sink.push(created);
+      return created;
+    },
+    async update(id, payload) {
+      check(payload);
+      const updated = { id, ...payload };
+      sink.push(updated);
+      return updated;
+    },
+  };
+}
+
+function buildMultiTypeApprovalSetup() {
+  const store = new Map([
+    [
+      SUB_TOURNAMENT,
+      {
+        id: SUB_TOURNAMENT,
+        submission_type: 'tournament',
+        payload: {
+          name: 'Copa Ouro de Itaituba',
+          edition: '2026',
+          city: 'Itaituba',
+          state_code: 'PA',
+          details: 'Campeão: Time X · Artilheiro: Fulano (9 gols) · Ginásio Municipal',
+        },
+        proof_url: 'https://www.instagram.com/p/CopaOuro/',
+        data_origin: 'community_submission',
+        status: 'pending',
+      },
+    ],
+    [
+      SUB_MATCH,
+      {
+        id: SUB_MATCH,
+        submission_type: 'match_result',
+        payload: {
+          tournament_name: 'Série A de Benevides',
+          stage: 'final',
+          home_team: 'Time A',
+          away_team: 'Time B',
+          home_score: 2,
+          away_score: 2,
+          tiebreaker: 'Time A venceu nos pênaltis (4x3)',
+          notes: 'Final eletrizante',
+          status: 'finished',
+        },
+        proof_url: 'https://www.instagram.com/p/FinalBenevides/',
+        data_origin: 'community_submission',
+        status: 'pending',
+      },
+    ],
+  ]);
+  const tournaments = [];
+  const matches = [];
+
+  const submissionService = createSubmissionService({
+    submissionRepository: {
+      async findById(id) {
+        return store.get(id) || null;
+      },
+      async update(id, patch) {
+        const updated = { ...store.get(id), ...patch };
+        store.set(id, updated);
+        return updated;
+      },
+    },
+    tournamentRepository: strictRepo('tournaments', TOURNAMENTS_COLUMNS, tournaments),
+    matchRepository: strictRepo('matches', MATCHES_COLUMNS, matches),
+    previewService: {
+      async generateMomentPreview() {
+        return null;
+      },
+    },
+  });
+
+  const adminAuthService = {
+    async verifyAdminToken(token) {
+      if (token === 'admin-jwt') return { id: 'admin-uuid-1', role: 'admin' };
+      throw AppError.unauthorized('Token inválido.');
+    },
+  };
+
+  const app = createApp({ services: { submissionService, adminAuthService } });
+  return { app, store, tournaments, matches };
+}
+
+test('POST /admin/submissions/:id/approve publishes a tournament submission: details -> description, no unknown columns (prod PGRST204)', async () => {
+  const { app, store, tournaments } = buildMultiTypeApprovalSetup();
+
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_TOURNAMENT}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ normalized_payload: { start_date: '2026-08-01' } });
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(tournaments.length, 1);
+  assert.equal('details' in tournaments[0], false);
+  assert.match(tournaments[0].description, /Copa|Campeão/);
+  assert.equal(tournaments[0].name, 'Copa Ouro de Itaituba');
+  assert.equal(store.get(SUB_TOURNAMENT).status, 'approved');
+  assert.equal(store.get(SUB_TOURNAMENT).published_entity_type, 'tournament');
+});
+
+test('POST /admin/submissions/:id/approve updates a match_result: notes/tiebreaker mapped, team names/tournament_name dropped', async () => {
+  const { app, matches } = buildMultiTypeApprovalSetup();
+
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_MATCH}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ target_entity_id: '70000000-0000-4000-8000-000000000005' });
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(matches.length, 1);
+  for (const extra of ['tournament_name', 'home_team', 'away_team', 'notes', 'tiebreaker']) {
+    assert.equal(extra in matches[0], false, `${extra} must not be sent to matches`);
+  }
+  assert.equal(matches[0].summary_notes, 'Final eletrizante');
+  assert.equal(matches[0].tiebreaker_note, 'Time A venceu nos pênaltis (4x3)');
+  assert.equal(matches[0].home_score, 2);
+});
+
+test('mapSupabaseError turns PGRST204 / 23502 into clear 4xx PT-BR messages instead of a generic 500', async () => {
+  const { mapSupabaseError } = await import('../../src/repositories/repositoryUtils.js');
+  const unknownColumn = mapSupabaseError(
+    { code: 'PGRST204', message: "Could not find the 'details' column of 'tournaments' in the schema cache" },
+    'Erro ao cadastrar torneio.',
+  );
+  assert.equal(unknownColumn.statusCode, 400);
+  assert.match(unknownColumn.message, /"details" não existe/);
+
+  const notNull = mapSupabaseError(
+    { code: '23502', message: 'null value in column "start_date" of relation "tournaments" violates not-null constraint' },
+    'Erro ao cadastrar torneio.',
+  );
+  assert.equal(notNull.statusCode, 422);
+  assert.match(notNull.message, /"start_date"/);
+});
