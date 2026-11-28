@@ -45,15 +45,43 @@ async function main() {
   const matchId = args['match-id'];
   const momentId = args['moment-id'];
   const isDemo = Boolean(args.demo);
+  const isDryRun = Boolean(args['dry-run']);
   const apiUrl = args['api-url'];
   const bgImage = args['bg-image'];
+
+  if (isDryRun) {
+    const fixtures = getDemoFixtures();
+    const feedHtml = renderCardPlacarHtml(fixtures.match, { format: 'feed' });
+    const slides = renderCarrosselRodadaSlides({
+      tournamentTitle: fixtures.moment.tournament?.name || 'Resumo da Rodada',
+      subtitle: 'Pará · Norte · Nordeste',
+      matches: [fixtures.match],
+      highlightMoment: fixtures.moment,
+      bgImageDataUri: null,
+    });
+    console.log(
+      JSON.stringify(
+        {
+          dryRun: true,
+          script: 'render-cards.js',
+          cardPlacarHtmlBytes: feedHtml.length,
+          carouselSlides: slides.map((s) => s.filename),
+          outputDir: path.relative(process.cwd(), OUTPUT_DIR),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
 
   if (!matchId && !momentId && !isDemo) {
     console.log(
       'Uso:\n' +
         '  node content-factory/render-cards.js --match-id=<uuid>\n' +
         '  node content-factory/render-cards.js --moment-id=<uuid>\n' +
-        '  node content-factory/render-cards.js --demo [--bg-image=content-factory/assets/capa.png]',
+        '  node content-factory/render-cards.js --demo [--bg-image=content-factory/assets/capa.png]\n' +
+        '  node content-factory/render-cards.js --dry-run',
     );
     process.exit(1);
   }

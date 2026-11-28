@@ -7,3 +7,5 @@ node_modules/
 Thumbs.db
 content-factory/output/
 content-factory/tmp/
+content-factory/assets/photos/**
+!content-factory/assets/README.md

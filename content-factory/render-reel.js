@@ -77,15 +77,35 @@ async function main() {
   const args = parseCliArgs();
   const momentId = args['moment-id'];
   const isDemo = Boolean(args.demo);
+  const isDryRun = Boolean(args['dry-run']);
   const apiUrl = args['api-url'];
   const usePreview = Boolean(args['use-preview']);
   const localVideoArg = args.video;
+
+  if (isDryRun) {
+    const moment = getDemoFixtures().moment;
+    console.log(
+      JSON.stringify(
+        {
+          dryRun: true,
+          script: 'render-reel.js',
+          composition: 'VarzeaReel',
+          sampleTitle: moment.title,
+          outputDir: path.relative(process.cwd(), OUTPUT_DIR),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
 
   if (!momentId && !isDemo) {
     console.log(
       'Uso:\n' +
         '  node content-factory/render-reel.js --moment-id=<uuid> [--use-preview] [--video=caminho.mp4]\n' +
-        '  node content-factory/render-reel.js --demo --video=caminho.mp4',
+        '  node content-factory/render-reel.js --demo --video=caminho.mp4\n' +
+        '  node content-factory/render-reel.js --dry-run',
     );
     process.exit(1);
   }
