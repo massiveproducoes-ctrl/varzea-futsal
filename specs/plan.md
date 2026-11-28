@@ -216,7 +216,7 @@ Nenhuma dependência além das listadas abaixo pode ser adicionada sem atualiza�
 | Backend (`dependencies`) | `zod` | Validação tipada de contratos HTTP e regras de entrada com mensagens padronizadas em PT-BR (`C13`, `D12`). |
 | Backend (`dependencies`) | `dotenv` | Carregamento de variáveis de ambiente locais em desenvolvimento (sem efeito quando env vars vêm do Railway). |
 | Backend (`devDependencies`) | `supertest` | Testes de integração das rotas Express junto ao runner nativo `node --test` (evitando instalar frameworks pesados de teste). |
-| Frontend (CDN Fontes) | Google Fonts (`Geist` e `Geist Mono`) | Carregamento das duas famílias tipográficas obrigatórias por `C11` sem bundler. |
+| Frontend (CDN Fontes) | Google Fonts (`Geist` e `Geist Mono`) | Carregamento das duas famílias tipográficas obrigatórias por `C11` sem bundler, garantindo cobertura completa de caracteres latinos/acentuação em PT-BR (`á, é, í, ó, ú, â, ê, ô, ã, õ, ç`). |
 
 ### 2.2 Mapeamento de Enums (Inglês no Código `C12` ↔ Português na UI `C13`)
 
@@ -226,7 +226,7 @@ Nenhuma dependência além das listadas abaixo pode ser adicionada sem atualiza�
 | Status do Torneio | `scheduled`, `ongoing`, `finished` | `Previsto`, `Em andamento`, `Encerrado` |
 | Status da Partida | `scheduled`, `live`, `finished`, `postponed`, `cancelled` | `Agendada`, `AO VIVO`, `Encerrada`, `Adiada`, `Cancelada` |
 | Fase da Partida (`stage`) | `group`, `round_of_16`, `quarterfinal`, `semifinal`, `third_place`, `final`, `friendly` | `Fase de Grupos`, `Oitavas de Final`, `Quartas de Final`, `Semifinal`, `Disputa de 3º Lugar`, `Final`, `Desafio Avulso` |
-| Categoria do Vídeo (`moments.category`) | `goals`, `edits`, `narrations`, `highlights`, `dribbles`, `saves`, `banter` | `Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Resenha` |
+| Categoria do Vídeo (`moments.category`) | `goals`, `edits`, `narrations`, `highlights`, `dribbles`, `saves`, `memes` | `Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Memes` |
 | Colocação (`placement`) | `champion`, `runner_up`, `third_place`, `participant` | `Campeão`, `Vice-campeão`, `3º Lugar`, `Participante` |
 | Posição do Jogador (`players.position`) | `goalkeeper`, `defender`, `winger`, `pivot`, `universal` | `Goleiro`, `Fixo`, `Ala`, `Pivô`, `Universal` |
 | Origem do Dado (`data_origin`) | `community_submission`, `manual_curation`, `automated_scraper`, `ai_extraction` | `Submissão Comunitária`, `Curadoria Manual`, `Coleta Automatizada`, `Extração IA` |
@@ -534,7 +534,7 @@ CREATE TABLE public.moments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title TEXT NOT NULL CHECK (char_length(trim(title)) >= 3),
   category TEXT NOT NULL
-    CHECK (category IN ('goals','edits','narrations','highlights','dribbles','saves','banter')),
+    CHECK (category IN ('goals','edits','narrations','highlights','dribbles','saves','memes')),
   external_url TEXT NOT NULL,
   embed_url TEXT,
   platform TEXT NOT NULL DEFAULT 'other'
@@ -748,7 +748,7 @@ ON CONFLICT (id) DO NOTHING;
 | Método | Rota | Query / Payload | Resposta (`data`) | Status Codes |
 |---|---|---|---|---|
 | `GET` | `/api/v1/health` | — | `{ status: "ok", timestamp }` | `200` |
-| `GET` | `/api/v1/home` | `?region=ALL\|PA\|AP\|AM\|NE\|OTHER&momentCategory=all\|goals\|edits\|narrations\|highlights\|dribbles\|saves\|banter` | `{ creators: CreatorCard[], matches: MatchCard[], moments: MomentCard[] }` já ordenados conforme `RF01`–`RF03` | `200`, `400` |
+| `GET` | `/api/v1/home` | `?region=ALL\|PA\|AP\|AM\|NE\|OTHER&momentCategory=all\|goals\|edits\|narrations\|highlights\|dribbles\|saves\|memes` | `{ creators: CreatorCard[], matches: MatchCard[], moments: MomentCard[] }` já ordenados conforme `RF01`–`RF03` | `200`, `400` |
 | `GET` | `/api/v1/tournaments` | `?region=...&status=scheduled\|ongoing\|finished&search=...&page=1&limit=20` | Lista de torneios com resumo de equipe campeã (quando encerrado) + `meta.pagination` | `200`, `400` |
 | `GET` | `/api/v1/tournaments/:slug` | — | Ficha do torneio, `podium` (`champion`, `runner_up`, `third_place` com lista de jogadores vinculados), `awards` (`top_scorer`, `mvp`), `venue` (principal), `venues` (lista agregada distinta com sede principal + ginásios das partidas do torneio), `broadcaster` (principal), `broadcasters` (lista agregada distinta com canal principal + canais das partidas do torneio), `knockout_bracket`, `group_matches`, `moments` | `200`, `404` |
 | `GET` | `/api/v1/matches` | `?region=...&status=...&tournamentId=...&page=1&limit=20` | Lista de partidas enriquecidas com UF herdada (`RN05`) e equipes | `200`, `400` |

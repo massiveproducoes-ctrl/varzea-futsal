@@ -6,7 +6,7 @@
 O futsal de várzea no Pará, na Região Norte e no Nordeste movimenta uma audiência expressiva por meio de torneios locais e regionais, atletas de destaque, ginásios tradicionais e criadores de conteúdo e transmissão independentes. Apesar dessa relevância cultural e esportiva, resultados de jogos, chaveamentos, premiações individuais e vídeos de lances permanecem fragmentados em perfis dispersos e desaparecem em 24 horas nos Stories ou se perdem em feeds guiados por algoritmos. Como consequência, torcedores não conseguem consultar um histórico confiável das competições, jogadores não acumulam um registro verificável de suas conquistas e criadores independentes perdem descoberta contínua de seus materiais.
 
 ### 1.2 Objetivo
-Criar um portal **mobile-first** que combine placares e resultados limpos (no estilo simplificado de aplicativos de acompanhamento esportivo como SofaScore/FotMob) com uma vitrine prioritária de **vídeos verticais 9:16** (gols, edits, narrações, highlights, dribles, defesas e resenha), mapeando de forma integrada:
+Criar um portal **mobile-first** que combine placares e resultados limpos (no estilo simplificado de aplicativos de acompanhamento esportivo como SofaScore/FotMob) com uma vitrine prioritária de **vídeos verticais 9:16** (gols, edits, narrações, highlights, dribles, defesas e memes), mapeando de forma integrada:
 - Torneios, suas fases finais e jogos/desafios avulsos;
 - Partidas e resultados validados;
 - Equipes cadastradas de apoio para padronização de confrontos e pódios;
@@ -50,7 +50,7 @@ Criar um portal **mobile-first** que combine placares e resultados limpos (no es
   A página inicial deve exibir uma faixa de partidas em andamento (`AO VIVO`), finais, resultados recentes e jogos agendados em cartões compactos de placar (equipes com nome/sigla e escudo opcional, placar, fase/torneio ou indicação de desafio avulso, data/hora e UF), com filtro imediato por recorte territorial (`Todos`, `PA`, `AP`, `AM`, `NE`, `Outros (NO/BR)`) e navegação direta para a Página da Partida. A ordenação padrão deve seguir a prioridade: `AO VIVO` primeiro → partidas de fases finais encerradas mais recentes → demais partidas encerradas mais recentes → partidas agendadas mais próximas.
 
 - **RF03 — Home Híbrida: Vitrine Prioritária de Vídeos Verticais (9:16)**
-  A página inicial deve apresentar uma vitrine prioritária de vídeos em proporção vertical `9:16` com filtro por categoria (`Todos`, `Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Resenha`). Cada item deve exibir capa/prévia vertical, título curto, categoria, duração, vínculo contextual (torneio, partida ou jogador) e crédito visível ao criador/canal original. A ordenação padrão deve exibir primeiro os vídeos marcados como **destaque editorial**, seguidos por ordem cronológica de publicação (mais recentes primeiro).
+  A página inicial deve apresentar uma vitrine prioritária de vídeos em proporção vertical `9:16` com filtro por categoria (`Todos`, `Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Memes`). Cada item deve exibir capa/prévia vertical, título curto, categoria, duração, vínculo contextual (torneio, partida ou jogador) e crédito visível ao criador/canal original. A ordenação padrão deve exibir primeiro os vídeos marcados como **destaque editorial**, seguidos por ordem cronológica de publicação (mais recentes primeiro).
 
 - **RF04 — Diretório de Torneios**
   O portal deve disponibilizar uma tela de listagem de torneios com busca textual por nome ou cidade e filtros por recorte territorial (`Todos`, `PA`, `AP`, `AM`, `NE`, `Outros (NO/BR)`) e status (`Em andamento`, `Encerrado`, `Previsto`). Cada torneio listado deve informar nome, cidade/UF, período, status e equipe campeã (quando encerrado).
@@ -116,7 +116,7 @@ Criar um portal **mobile-first** que combine placares e resultados limpos (no es
   Qualquer correção editorial no torneio de origem deve refletir imediatamente na Estante de Troféus dos atletas afetados.
 
 - **RN04 — Origem Externa, Classificação Estrita e Crédito Obrigatório de Vídeos 9:16**
-  Na v1.0, todo vídeo publicado no portal deve ser referenciado exclusivamente por **link público externo** (acompanhado de capa/prévia vertical `9:16`), pertencer obrigatoriamente a uma das sete categorias oficiais (`Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Resenha`) e exibir crédito visível com link ao criador ou canal de origem (não é permitida publicação de vídeo sem atribuição de fonte).
+  Na v1.0, todo vídeo publicado no portal deve ser referenciado exclusivamente por **link público externo** (acompanhado de capa/prévia vertical `9:16`), pertencer obrigatoriamente a uma das sete categorias oficiais (`Gols`, `Edits`, `Narrações`, `Highlights`, `Dribles`, `Defesas`, `Memes`) e exibir crédito visível com link ao criador ou canal de origem (não é permitida publicação de vídeo sem atribuição de fonte).
 
 - **RN05 — Recorte Territorial Padronizado e Herança de UF da Partida**
   Toda entidade geográfica do portal (torneio, equipe, ginásio, jogador e canal) deve possuir UF brasileira válida. Os filtros territoriais do portal devem oferecer:
