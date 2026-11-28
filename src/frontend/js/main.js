@@ -9,6 +9,9 @@ import { renderTournamentsPage } from './pages/tournamentsPage.js';
 import { renderTournamentDetailPage } from './pages/tournamentDetailPage.js';
 import { renderMatchDetailPage } from './pages/matchDetailPage.js';
 import { renderPlayerPassportPage } from './pages/playerPassportPage.js';
+import { renderCreatorDetailPage } from './pages/creatorDetailPage.js';
+import { renderVenueDetailPage } from './pages/venueDetailPage.js';
+import { renderRadarPage } from './pages/radarPage.js';
 
 function createPendingPage(title) {
   return async ({ container }) => {
@@ -31,9 +34,9 @@ export const APP_ROUTES = [
   { path: '/tournaments/:slug', title: `Torneio · ${PORTAL_NAME}`, render: renderTournamentDetailPage },
   { path: '/matches/:id', title: `Partida · ${PORTAL_NAME}`, render: renderMatchDetailPage },
   { path: '/players/:slug', title: `Passaporte da Várzea · ${PORTAL_NAME}`, render: renderPlayerPassportPage },
-  { path: '/creators/:slug', title: `Canal · ${PORTAL_NAME}`, render: createPendingPage('Detalhe do Criador') },
-  { path: '/venues/:slug', title: `Ginásio · ${PORTAL_NAME}`, render: createPendingPage('Ficha do Ginásio') },
-  { path: '/radar', title: `Radar da Cena · ${PORTAL_NAME}`, render: createPendingPage('Radar da Cena') },
+  { path: '/creators/:slug', title: `Canal · ${PORTAL_NAME}`, render: renderCreatorDetailPage },
+  { path: '/venues/:slug', title: `Ginásio · ${PORTAL_NAME}`, render: renderVenueDetailPage },
+  { path: '/radar', title: `Radar da Cena · ${PORTAL_NAME}`, render: renderRadarPage },
   { path: '/submit', title: `Enviar Conteúdo · ${PORTAL_NAME}`, render: createPendingPage('Enviar com Prova') },
   { path: '/admin/login', title: `Login Curadoria · ${PORTAL_NAME}`, render: createPendingPage('Acesso Curadoria') },
   { path: '/admin', title: `Painel Admin · ${PORTAL_NAME}`, render: createPendingPage('Painel de Curadoria') },
