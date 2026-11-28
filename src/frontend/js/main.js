@@ -12,6 +12,7 @@ import { renderPlayerPassportPage } from './pages/playerPassportPage.js';
 import { renderCreatorDetailPage } from './pages/creatorDetailPage.js';
 import { renderVenueDetailPage } from './pages/venueDetailPage.js';
 import { renderRadarPage } from './pages/radarPage.js';
+import { renderSubmitPage } from './pages/submitPage.js';
 
 function createPendingPage(title) {
   return async ({ container }) => {
@@ -37,7 +38,7 @@ export const APP_ROUTES = [
   { path: '/creators/:slug', title: `Canal · ${PORTAL_NAME}`, render: renderCreatorDetailPage },
   { path: '/venues/:slug', title: `Ginásio · ${PORTAL_NAME}`, render: renderVenueDetailPage },
   { path: '/radar', title: `Radar da Cena · ${PORTAL_NAME}`, render: renderRadarPage },
-  { path: '/submit', title: `Enviar Conteúdo · ${PORTAL_NAME}`, render: createPendingPage('Enviar com Prova') },
+  { path: '/submit', title: `Enviar Conteúdo · ${PORTAL_NAME}`, render: renderSubmitPage },
   { path: '/admin/login', title: `Login Curadoria · ${PORTAL_NAME}`, render: createPendingPage('Acesso Curadoria') },
   { path: '/admin', title: `Painel Admin · ${PORTAL_NAME}`, render: createPendingPage('Painel de Curadoria') },
 ];
