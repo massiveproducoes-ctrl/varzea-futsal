@@ -46,13 +46,13 @@ function syncMomentUrlParam(momentId) {
   }
 }
 
-export function closeMomentModal() {
+export function closeMomentModal(options = {}) {
   if (typeof activeCleanup === 'function') {
     const cleanup = activeCleanup;
     activeCleanup = null;
     cleanup();
   }
-  closeModal();
+  closeModal(options);
 }
 
 export function openMomentModal(initialMoment, { moments = null } = {}) {
@@ -506,10 +506,7 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
       unsubscribeReaction();
       unsubscribeReaction = null;
     }
-    syncMomentUrlParam(null);
   };
-
-  buildMomentView();
 
   openModal({
     id: `moment-${initialMoment.id}`,
@@ -517,6 +514,9 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
     ariaLabel: initialMoment.title || 'Detalhes do lance',
     content: contentHost,
     rawBackdropContent: true,
+    onAfterHistoryBack: () => {
+      syncMomentUrlParam(null);
+    },
     onClose: () => {
       if (typeof activeCleanup === 'function') {
         const cleanup = activeCleanup;
@@ -525,4 +525,6 @@ export function openMomentModal(initialMoment, { moments = null } = {}) {
       }
     },
   });
+
+  buildMomentView();
 }

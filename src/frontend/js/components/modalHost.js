@@ -4,6 +4,9 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 let activeSession = null;
+let isClosingModalProgrammatically = false;
+let programmaticCloseResetTimer = null;
+let justClosedByPopState = false;
 
 function isMobileViewport() {
   return (
@@ -24,29 +27,103 @@ export function isModalOpen() {
   return Boolean(activeSession);
 }
 
-export function closeModal({ fromPopState = false } = {}) {
+export function isModalClosingProgrammatically() {
+  return isClosingModalProgrammatically;
+}
+
+export function consumeProgrammaticModalClose() {
+  if (!isClosingModalProgrammatically) return false;
+  isClosingModalProgrammatically = false;
+  if (programmaticCloseResetTimer) {
+    clearTimeout(programmaticCloseResetTimer);
+    programmaticCloseResetTimer = null;
+  }
+  return true;
+}
+
+export function consumePopStateModalClose() {
+  if (!justClosedByPopState) return false;
+  justClosedByPopState = false;
+  return true;
+}
+
+export function resetModalPopStateFlag() {
+  justClosedByPopState = false;
+}
+
+export const wasModalJustClosedByPopState = consumePopStateModalClose;
+
+export function closeModal({ fromPopState = false, skipHistoryBack = false } = {}) {
   if (!activeSession) return;
   const session = activeSession;
   activeSession = null;
 
-  document.removeEventListener('keydown', session.onKeyDown);
-  window.removeEventListener('popstate', session.onPopState);
+  if (fromPopState) {
+    justClosedByPopState = true;
+    queueMicrotask(() => {
+      justClosedByPopState = false;
+    });
+  }
 
-  const root = document.getElementById('modal-root');
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('keydown', session.onKeyDown);
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('popstate', session.onPopState);
+  }
+
+  const root = typeof document !== 'undefined' ? document.getElementById('modal-root') : null;
   if (root) clearNode(root);
 
-  document.body.style.overflow = session.prevOverflow;
-  if (typeof window.scrollTo === 'function') {
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = session.prevOverflow;
+  }
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo(0, session.savedScrollY);
   }
 
-  if (session.pushedHistory && !fromPopState) {
+  const shouldPopHistory =
+    session.pushedHistory &&
+    !fromPopState &&
+    !skipHistoryBack &&
+    typeof window !== 'undefined' &&
+    (window.history?.state?.__modalHost === true ||
+      window.history?.state?.__vfModalId === session.id);
+
+  if (shouldPopHistory) {
+    isClosingModalProgrammatically = true;
+    if (programmaticCloseResetTimer) {
+      clearTimeout(programmaticCloseResetTimer);
+    }
+    programmaticCloseResetTimer = setTimeout(() => {
+      isClosingModalProgrammatically = false;
+      programmaticCloseResetTimer = null;
+    }, 350);
+
+    if (typeof session.onAfterHistoryBack === 'function') {
+      const runCleanup = () => {
+        try {
+          session.onAfterHistoryBack();
+        } catch {
+          // ignore cleanup errors
+        }
+      };
+      window.addEventListener('popstate', runCleanup, { once: true });
+    }
+
     try {
-      if (window.history.state?.__vfModalId === session.id) {
-        window.history.back();
-      }
+      window.history.back();
     } catch {
-      // ignore history errors
+      consumeProgrammaticModalClose();
+      if (typeof session.onAfterHistoryBack === 'function') {
+        session.onAfterHistoryBack();
+      }
+    }
+  } else if (typeof session.onAfterHistoryBack === 'function') {
+    try {
+      session.onAfterHistoryBack();
+    } catch {
+      // ignore cleanup errors
     }
   }
 
@@ -71,25 +148,33 @@ export function openModal({
   sheetClassName = '',
   showDefaultClose = false,
   onClose = null,
+  onAfterHistoryBack = null,
   pushHistory = true,
   rawBackdropContent = false,
 } = {}) {
+  if (typeof document === 'undefined') return null;
   const root = document.getElementById('modal-root');
   if (!root) return null;
 
-  // Enforce single modal at a time without double history pop
+  // Enforce single modal at a time without firing an extra history.back()
+  let reusedModalHistory = false;
   if (activeSession) {
     const prev = activeSession;
+    reusedModalHistory = Boolean(prev.pushedHistory);
     activeSession = null;
     document.removeEventListener('keydown', prev.onKeyDown);
-    window.removeEventListener('popstate', prev.onPopState);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('popstate', prev.onPopState);
+    }
     if (typeof prev.onClose === 'function') prev.onClose();
     clearNode(root);
-    document.body.style.overflow = prev.prevOverflow;
+    if (document.body) {
+      document.body.style.overflow = prev.prevOverflow;
+    }
   }
 
   const savedScrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
-  const prevOverflow = document.body.style.overflow;
+  const prevOverflow = document.body ? document.body.style.overflow : '';
   const prevFocused = document.activeElement;
 
   const resolvedVariant =
@@ -172,26 +257,36 @@ export function openModal({
     }
   };
 
-  let pushedHistory = false;
-  if (pushHistory && typeof window !== 'undefined' && window.history?.pushState) {
+  let pushedHistory = reusedModalHistory;
+  if (pushHistory && typeof window !== 'undefined') {
+    const nextState = {
+      ...(window.history?.state || {}),
+      __modalHost: true,
+      __vfModalId: id,
+    };
     try {
-      window.history.pushState(
-        { ...(window.history.state || {}), __vfModalId: id },
-        '',
-        window.location.href,
-      );
-      pushedHistory = true;
+      if (reusedModalHistory && window.history?.replaceState) {
+        window.history.replaceState(nextState, '', window.location.href);
+        pushedHistory = true;
+      } else if (window.history?.pushState) {
+        window.history.pushState(nextState, '', window.location.href);
+        pushedHistory = true;
+      }
     } catch {
       pushedHistory = false;
     }
   }
 
-  document.body.style.overflow = 'hidden';
+  if (document.body) {
+    document.body.style.overflow = 'hidden';
+  }
   clearNode(root);
   root.appendChild(backdrop);
 
   document.addEventListener('keydown', onKeyDown);
-  window.addEventListener('popstate', onPopState);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('popstate', onPopState);
+  }
 
   activeSession = {
     id,
@@ -201,6 +296,7 @@ export function openModal({
     onKeyDown,
     onPopState,
     onClose,
+    onAfterHistoryBack,
     pushedHistory,
     backdrop,
     dialogEl,
@@ -214,7 +310,7 @@ export function openModal({
   }
 
   return {
-    close: () => closeModal(),
+    close: (opts) => closeModal(opts),
     backdrop,
     dialogEl,
   };

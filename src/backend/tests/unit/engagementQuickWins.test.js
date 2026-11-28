@@ -13,6 +13,8 @@ import {
   FAN_LEVELS,
   createFanProgress,
 } from '../../../frontend/js/utils/fanProgress.js';
+import { createRouter } from '../../../frontend/js/router.js';
+import { closeModal, openModal } from '../../../frontend/js/components/modalHost.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -200,5 +202,192 @@ test('Wave 8 zero-new-pages invariant: src/frontend/js/pages/ has exact 11 origi
   for (const rel of modalConsumers) {
     const src = fs.readFileSync(path.join(FRONTEND_JS_DIR, rel), 'utf8');
     assert.ok(src.includes('./modalHost.js'), `${rel} must mount through modalHost.js`);
+  }
+});
+
+test('router popstate never re-renders Home when closing any modal or when pathname is unchanged', async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNode = globalThis.Node;
+
+  try {
+    class MockNode {}
+    globalThis.Node = MockNode;
+
+    const winListeners = new Map();
+    const docListeners = new Map();
+    const historyStack = [{ state: {}, url: 'https://varzeafutsal.pages.dev/' }];
+    let historyIdx = 0;
+
+    function createMockNode(tag = 'div') {
+      const node = Object.assign(new MockNode(), {
+        tagName: tag.toUpperCase(),
+        className: '',
+        style: {},
+        dataset: {},
+        childNodes: [],
+        attributes: {},
+        addEventListener() {},
+        removeEventListener() {},
+        setAttribute(k, v) {
+          this.attributes[k] = v;
+        },
+        appendChild(child) {
+          this.childNodes.push(child);
+          return child;
+        },
+        removeChild(child) {
+          const i = this.childNodes.indexOf(child);
+          if (i >= 0) this.childNodes.splice(i, 1);
+        },
+        querySelector() {
+          return null;
+        },
+        querySelectorAll() {
+          return [];
+        },
+        focus() {},
+        get firstChild() {
+          return this.childNodes[0] || null;
+        },
+      });
+      return node;
+    }
+
+    const modalRoot = createMockNode('div');
+
+    function dispatchWinEvent(type, eventObj = {}) {
+      const handlers = [...(winListeners.get(type) || [])];
+      for (const h of handlers) {
+        if (h.once) {
+          const list = winListeners.get(type);
+          const idx = list.indexOf(h);
+          if (idx >= 0) list.splice(idx, 1);
+        }
+        h.fn(eventObj);
+      }
+    }
+
+    const locationObj = {
+      pathname: '/',
+      search: '',
+      href: 'https://varzeafutsal.pages.dev/',
+    };
+
+    function syncLocationFromHistory() {
+      const current = historyStack[historyIdx];
+      const parsed = new URL(current.url);
+      locationObj.pathname = parsed.pathname;
+      locationObj.search = parsed.search;
+      locationObj.href = parsed.href;
+    }
+
+    let scrollRestoredTo = null;
+    globalThis.window = {
+      location: locationObj,
+      scrollY: 420,
+      scrollTo(_x, y) {
+        scrollRestoredTo = y;
+      },
+      matchMedia: () => ({ matches: false }),
+      addEventListener(type, fn, opts = {}) {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push({ fn, once: Boolean(opts?.once) });
+      },
+      removeEventListener(type, fn) {
+        const list = winListeners.get(type) || [];
+        const idx = list.findIndex((entry) => entry.fn === fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      history: {
+        get state() {
+          return historyStack[historyIdx].state;
+        },
+        pushState(state, _title, url) {
+          historyStack.splice(historyIdx + 1);
+          const resolved = new URL(url || locationObj.href, 'https://varzeafutsal.pages.dev').href;
+          historyStack.push({ state, url: resolved });
+          historyIdx = historyStack.length - 1;
+          syncLocationFromHistory();
+        },
+        replaceState(state, _title, url) {
+          const resolved = new URL(url || locationObj.href, 'https://varzeafutsal.pages.dev').href;
+          historyStack[historyIdx] = { state, url: resolved };
+          syncLocationFromHistory();
+        },
+        back() {
+          if (historyIdx > 0) {
+            historyIdx -= 1;
+            syncLocationFromHistory();
+            dispatchWinEvent('popstate', { state: historyStack[historyIdx].state });
+          }
+        },
+      },
+    };
+
+    globalThis.document = {
+      body: { style: { overflow: '' } },
+      activeElement: null,
+      getElementById(id) {
+        return id === 'modal-root' ? modalRoot : null;
+      },
+      createElement(tag) {
+        return createMockNode(tag);
+      },
+      createTextNode(text) {
+        return { textContent: text };
+      },
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = docListeners.get(type) || [];
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+    };
+
+    const renderedPaths = [];
+    const router = createRouter(
+      [
+        { path: '/', title: 'Home' },
+        { path: '/tournaments', title: 'Torneios' },
+      ],
+      {
+        onRouteChange({ pathname }) {
+          renderedPaths.push(pathname);
+        },
+      },
+    );
+
+    router.start();
+    assert.deepEqual(renderedPaths, ['/']);
+
+    // 1. Open and close modal programmatically (X / Esc / backdrop) -> 0 Home re-renders + scroll preserved!
+    openModal({ id: 'fan-badges', ariaLabel: 'Torcedor', content: createMockNode('div') });
+    assert.equal(window.history.state.__modalHost, true);
+    closeModal();
+    assert.deepEqual(renderedPaths, ['/']);
+    assert.equal(scrollRestoredTo, 420);
+
+    // 2. Open modal and close via Browser Back button (popstate) -> 0 Home re-renders!
+    openModal({ id: 'match-quick', ariaLabel: 'Placar', content: createMockNode('div') });
+    window.history.back();
+    assert.deepEqual(renderedPaths, ['/']);
+
+    // 3. Same-pathname popstate (e.g. ?moment= cleared) -> 0 Home re-renders!
+    dispatchWinEvent('popstate', { state: {} });
+    assert.deepEqual(renderedPaths, ['/']);
+
+    // 4. Genuine pathname change via popstate (/ -> /tournaments -> /) DOES re-render!
+    router.navigate('/tournaments');
+    assert.deepEqual(renderedPaths, ['/', '/tournaments']);
+    window.history.back();
+    assert.deepEqual(renderedPaths, ['/', '/tournaments', '/']);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.Node = prevNode;
   }
 });

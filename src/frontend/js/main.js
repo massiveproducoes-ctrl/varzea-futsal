@@ -2,6 +2,7 @@ import { PORTAL_NAME } from './config.js';
 import { createRouter } from './router.js';
 import { renderAppShell } from './components/appShell.js';
 import { createEmptyState } from './components/emptyState.js';
+import { closeModal } from './components/modalHost.js';
 import { closeMomentModal } from './components/momentModal.js';
 import { el } from './utils/dom.js';
 import { renderHomePage } from './pages/homePage.js';
@@ -37,7 +38,8 @@ export function bootstrapApp(routes = APP_ROUTES) {
 
   const router = createRouter(routes, {
     async onRouteChange({ pathname, searchParams, matched }) {
-      closeMomentModal();
+      closeMomentModal({ skipHistoryBack: true });
+      closeModal({ skipHistoryBack: true });
       const pageContainer = renderAppShell(appRoot, { currentPath: pathname });
 
       if (!matched) {
