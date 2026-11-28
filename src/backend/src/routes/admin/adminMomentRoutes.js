@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { momentService as defaultMomentService } from '../../services/momentService.js';
+import { previewService as defaultPreviewService } from '../../services/previewService.js';
 import {
   parseBody,
   parseParams,
@@ -9,11 +10,13 @@ import {
 import {
   createMomentSchema,
   listMomentsQuerySchema,
+  regeneratePreviewSchema,
   updateMomentSchema,
 } from '../../validators/momentValidators.js';
 
 export function createAdminMomentRoutes({
   momentService = defaultMomentService,
+  previewService = defaultPreviewService,
   authMiddleware,
 } = {}) {
   const router = Router();
@@ -44,6 +47,17 @@ export function createAdminMomentRoutes({
       const { id } = parseParams(uuidParamSchema, req.params);
       const body = parseBody(updateMomentSchema, req.body);
       const data = await momentService.updateMoment(id, body);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/regenerate-preview', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const body = parseBody(regeneratePreviewSchema, req.body || {});
+      const data = await previewService.regenerateMomentPreview(id, body);
       res.status(200).json({ data });
     } catch (error) {
       next(error);

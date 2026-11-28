@@ -9,6 +9,7 @@ import { tournamentRepository as defaultTournamentRepository } from '../reposito
 import { matchRepository as defaultMatchRepository } from '../repositories/matchRepository.js';
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
 import { resolveVideoEmbed } from './momentService.js';
+import { previewService as defaultPreviewService } from './previewService.js';
 
 const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
   venue: 'venue',
@@ -28,6 +29,7 @@ export function createSubmissionService({
   tournamentRepository = defaultTournamentRepository,
   matchRepository = defaultMatchRepository,
   momentRepository = defaultMomentRepository,
+  previewService = defaultPreviewService,
 } = {}) {
   function getRepositoryForSubmissionType(submissionType) {
     switch (submissionType) {
@@ -281,6 +283,27 @@ export function createSubmissionService({
         published_entity_type: entityType,
         published_entity_id: published.id,
       });
+
+      // Trigger animated MP4/WebP preview generation in background (never blocks or fails approval)
+      if (
+        entityType === 'moment' &&
+        published?.id &&
+        published?.external_url &&
+        typeof previewService?.generateMomentPreview === 'function'
+      ) {
+        Promise.resolve()
+          .then(() =>
+            previewService.generateMomentPreview(published.id, published.external_url),
+          )
+          .catch((error) => {
+            console.error(
+              '[PREVIEW GENERATION FAILED]',
+              published.id,
+              published.external_url,
+              error,
+            );
+          });
+      }
 
       return {
         submission: updatedSubmission,

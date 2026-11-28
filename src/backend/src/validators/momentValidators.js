@@ -3,6 +3,7 @@ import { MOMENT_CATEGORIES } from '../constants/domain.js';
 import {
   httpUrlSchema,
   optionalStateCodeSchema,
+  optionalUrlSchema,
   optionalUuidSchema,
   paginationFields,
   regionQuerySchema,
@@ -49,12 +50,30 @@ export const createMomentSchema = z.object({
     }),
   }),
   external_url: httpUrlSchema,
-  thumbnail_url: httpUrlSchema,
-  duration_seconds: z.coerce
-    .number({ invalid_type_error: 'A duração deve ser numérica em segundos.' })
-    .int('A duração deve ser inteira em segundos.')
-    .positive('A duração deve ser maior que zero.'),
-  creator_id: uuidSchema,
+  thumbnail_url: optionalUrlSchema,
+  preview_url: optionalUrlSchema,
+  duration_seconds: z.preprocess(
+    (val) => (val === '' || val === null || val === undefined ? null : val),
+    z.coerce
+      .number({ invalid_type_error: 'A duração deve ser numérica em segundos.' })
+      .int('A duração deve ser inteira em segundos.')
+      .positive('A duração deve ser maior que zero.')
+      .nullable()
+      .optional(),
+  ),
+  creator_id: optionalUuidSchema,
+  creator_name: z
+    .string()
+    .trim()
+    .max(120, 'O nome do criador é muito longo.')
+    .nullable()
+    .optional(),
+  context: z
+    .string()
+    .trim()
+    .max(240, 'O contexto do vídeo é muito longo.')
+    .nullable()
+    .optional(),
   tournament_id: optionalUuidSchema,
   match_id: optionalUuidSchema,
   player_id: optionalUuidSchema,
@@ -69,3 +88,11 @@ export const updateMomentSchema = createMomentSchema
     (data) => Object.keys(data).length > 0,
     'Informe ao menos um campo para atualizar o vídeo.',
   );
+
+export const regeneratePreviewSchema = z.object({
+  startSeconds: z.coerce
+    .number({ invalid_type_error: 'O segundo inicial deve ser numérico.' })
+    .min(0, 'O segundo inicial não pode ser negativo.')
+    .max(600, 'O segundo inicial deve ser no máximo 600 segundos.')
+    .optional(),
+});

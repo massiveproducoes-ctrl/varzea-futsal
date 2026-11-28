@@ -428,7 +428,14 @@ function createInMemoryPortalApp() {
     momentService: createMomentService(repos),
     teamService: createTeamService(repos),
     mediaService: createMediaService(repos),
-    submissionService: createSubmissionService(repos),
+    submissionService: createSubmissionService({
+      ...repos,
+      previewService: {
+        async generateMomentPreview() {
+          return null;
+        },
+      },
+    }),
     adminDashboardService: createAdminDashboardService(repos),
   };
 

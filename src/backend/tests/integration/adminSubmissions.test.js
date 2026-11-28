@@ -115,6 +115,11 @@ function buildAdminSubmissionSetup() {
         return updated;
       },
     },
+    previewService: {
+      async generateMomentPreview() {
+        return null;
+      },
+    },
   });
 
   const adminAuthService = {

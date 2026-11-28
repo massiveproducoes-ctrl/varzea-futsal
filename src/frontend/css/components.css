@@ -428,10 +428,17 @@
   overflow: hidden;
 }
 
-.moment-card__img {
+.moment-card__slot {
+  width: 100%;
+  height: 100%;
+}
+
+.moment-card__img,
+.moment-card__video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .moment-card__top-tags {

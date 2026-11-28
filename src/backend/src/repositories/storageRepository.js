@@ -8,6 +8,7 @@ import { AppError } from '../constants/errors.js';
 
 export const PUBLIC_MEDIA_BUCKET = 'public-media';
 export const SUBMISSION_PROOFS_BUCKET = 'submission-proofs';
+export const MOMENT_PREVIEWS_BUCKET = 'moment-previews';
 
 const MIME_TO_EXTENSION = Object.freeze({
   'image/png': 'png',
@@ -99,6 +100,37 @@ export function createStorageRepository(getClient = getSupabaseAdminClient) {
 
       const { data } = client.storage
         .from(PUBLIC_MEDIA_BUCKET)
+        .getPublicUrl(objectPath);
+
+      return {
+        path: objectPath,
+        publicUrl: data.publicUrl,
+      };
+    },
+
+    async uploadMomentPreviewFile({ momentId, filename, buffer, contentType }) {
+      const objectPath = `${momentId}/${filename}`;
+      assertSafeStoragePath(objectPath);
+
+      const client = getClient();
+      const { error } = await client.storage
+        .from(MOMENT_PREVIEWS_BUCKET)
+        .upload(objectPath, buffer, {
+          contentType,
+          upsert: true,
+          cacheControl: '3600',
+        });
+
+      if (error) {
+        const internalError = AppError.internal(
+          'Não foi possível armazenar a prévia animada do vídeo.',
+        );
+        internalError.cause = error;
+        throw internalError;
+      }
+
+      const { data } = client.storage
+        .from(MOMENT_PREVIEWS_BUCKET)
         .getPublicUrl(objectPath);
 
       return {

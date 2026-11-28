@@ -113,6 +113,7 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     '/admin/moments',
     createAdminMomentRoutes({
       momentService: services.momentService,
+      previewService: services.previewService,
       authMiddleware,
     }),
   );

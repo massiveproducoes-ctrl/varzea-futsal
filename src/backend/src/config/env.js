@@ -9,6 +9,7 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().url().optional().or(z.literal('')),
   SUPABASE_ANON_KEY: z.string().optional().or(z.literal('')),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().or(z.literal('')),
+  INSTAGRAM_COOKIES: z.string().optional().or(z.literal('')),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(10),
 });
@@ -33,6 +34,7 @@ export function loadEnv(source = process.env) {
     SUPABASE_URL: data.SUPABASE_URL || null,
     SUPABASE_ANON_KEY: data.SUPABASE_ANON_KEY || null,
     SUPABASE_SERVICE_ROLE_KEY: data.SUPABASE_SERVICE_ROLE_KEY || null,
+    INSTAGRAM_COOKIES: data.INSTAGRAM_COOKIES || null,
     corsOrigins,
   });
 }
