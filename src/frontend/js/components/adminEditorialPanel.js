@@ -18,6 +18,7 @@ import {
 } from '../utils/formatters.js';
 import { showToast } from './toast.js';
 import { createPublishedMomentRow } from './adminPublishedMomentsPanel.js';
+import { downloadScoreboardCardPng } from './adminSocialFactoryPanel.js';
 
 const EDITORIAL_SECTIONS = Object.freeze([
   { id: 'tournaments', label: 'Torneios & Pódio' },
@@ -629,7 +630,13 @@ export async function mountAdminEditorialPanel(
             }),
             el('span', { className: 'mono text-xs text-muted', text: `${formatDateTime(m.kickoff_at)} · ${m.effective_state_code || ''}` }),
           ]),
-          el('div', { style: 'display:flex;gap:0.4rem;' }, [
+          el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;' }, [
+            el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              text: 'Gerar Kit Social',
+              onClick: () => downloadScoreboardCardPng(m, { format: 'feed' }),
+            }),
             el('button', {
               type: 'button',
               className: 'btn btn--secondary btn--sm',

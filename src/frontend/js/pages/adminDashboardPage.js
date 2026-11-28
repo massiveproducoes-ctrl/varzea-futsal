@@ -12,6 +12,7 @@ import { showToast } from '../components/toast.js';
 import { mountAdminEditorialPanel } from '../components/adminEditorialPanel.js';
 import { mountAdminPublishedMomentsPanel } from '../components/adminPublishedMomentsPanel.js';
 import { mountAdminRadarPanel } from '../components/adminRadarPanel.js';
+import { mountAdminSocialFactoryPanel } from '../components/adminSocialFactoryPanel.js';
 import {
   getShortSubmissionTypeLabel,
   getSubmissionOriginBadgeText,
@@ -408,6 +409,10 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     });
   }
 
+  async function renderSocialFactoryTab() {
+    await mountAdminSocialFactoryPanel(tabContentSlot);
+  }
+
   async function renderEditorialTab(initialSection = 'tournaments') {
     await mountAdminEditorialPanel(tabContentSlot, {
       initialSection,
@@ -423,6 +428,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
       { id: 'queue', label: 'Fila de Curadoria' },
       { id: 'moments', label: 'Vídeos publicados' },
       { id: 'radar', label: 'Radar de Perfis' },
+      { id: 'social', label: 'Fábrica Social' },
       { id: 'editorial', label: 'Gestão Editorial' },
     ];
     for (const def of defs) {
@@ -441,6 +447,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
             if (activeTab === 'queue') renderQueueTab();
             else if (activeTab === 'moments') renderPublishedMomentsTab();
             else if (activeTab === 'radar') renderRadarTab();
+            else if (activeTab === 'social') renderSocialFactoryTab();
             else renderEditorialTab();
           },
         }),

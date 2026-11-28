@@ -78,6 +78,12 @@ export const createMomentSchema = z.object({
     .max(240, 'O contexto do vídeo é muito longo.')
     .nullable()
     .optional(),
+  social_caption: z
+    .string()
+    .trim()
+    .max(2200, 'A legenda social é muito longa.')
+    .nullable()
+    .optional(),
   tournament_id: optionalUuidSchema,
   match_id: optionalUuidSchema,
   player_id: optionalUuidSchema,

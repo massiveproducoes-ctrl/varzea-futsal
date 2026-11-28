@@ -6,6 +6,7 @@ import { api } from '../api/apiClient.js';
 import { clearNode, el, safeUrl } from '../utils/dom.js';
 import { formatDateTime, getCategoryLabel } from '../utils/formatters.js';
 import { showToast } from './toast.js';
+import { openMomentRepostKitModal } from './adminSocialFactoryPanel.js';
 
 const PLATFORM_LABELS = Object.freeze({
   youtube_shorts: 'YouTube Shorts',
@@ -306,6 +307,12 @@ export function createPublishedMomentRow(
           startInput,
         ]),
         regenBtn,
+        el('button', {
+          type: 'button',
+          className: 'btn btn--secondary btn--sm',
+          text: 'Gerar Kit Social',
+          onClick: () => openMomentRepostKitModal(moment),
+        }),
         typeof onEdit === 'function'
           ? el('button', {
               type: 'button',

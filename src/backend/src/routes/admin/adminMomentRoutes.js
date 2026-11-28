@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { momentService as defaultMomentService } from '../../services/momentService.js';
 import { previewService as defaultPreviewService } from '../../services/previewService.js';
+import { repostKitService as defaultRepostKitService } from '../../services/repostKitService.js';
 import {
   parseBody,
   parseParams,
@@ -17,6 +18,7 @@ import {
 export function createAdminMomentRoutes({
   momentService = defaultMomentService,
   previewService = defaultPreviewService,
+  repostKitService = defaultRepostKitService,
   authMiddleware,
 } = {}) {
   const router = Router();
@@ -58,6 +60,17 @@ export function createAdminMomentRoutes({
       const { id } = parseParams(uuidParamSchema, req.params);
       const body = parseBody(regeneratePreviewSchema, req.body || {});
       const data = await previewService.regenerateMomentPreview(id, body);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/:id/repost-kit', async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const forceRegenerate = req.body?.forceRegenerate !== false;
+      const data = await repostKitService.generateRepostKit(id, { forceRegenerate });
       res.status(200).json({ data });
     } catch (error) {
       next(error);

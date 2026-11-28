@@ -10,6 +10,7 @@ import { matchRepository as defaultMatchRepository } from '../repositories/match
 import { momentRepository as defaultMomentRepository } from '../repositories/momentRepository.js';
 import { detectMomentFormat, resolveVideoEmbed } from './momentService.js';
 import { previewService as defaultPreviewService } from './previewService.js';
+import { buildSocialCaption } from './repostKitService.js';
 
 const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
   venue: 'venue',
@@ -68,6 +69,9 @@ export function createSubmissionService({
       }
       if (cleanPayload.is_live === undefined) {
         cleanPayload.is_live = false;
+      }
+      if (!cleanPayload.social_caption) {
+        cleanPayload.social_caption = buildSocialCaption(cleanPayload);
       }
     }
 

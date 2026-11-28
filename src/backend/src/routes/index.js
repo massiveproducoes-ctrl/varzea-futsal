@@ -120,6 +120,7 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     createAdminMomentRoutes({
       momentService: services.momentService,
       previewService: services.previewService,
+      repostKitService: services.repostKitService,
       authMiddleware,
     }),
   );
