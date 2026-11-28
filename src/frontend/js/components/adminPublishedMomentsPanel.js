@@ -15,6 +15,11 @@ const PLATFORM_LABELS = Object.freeze({
   other: 'Link externo',
 });
 
+function isPhotoLikeMoment(moment) {
+  if (moment?.content_type === 'photo' || moment?.content_type === 'carousel') return true;
+  return /instagram\.com\/p\/|\.(png|jpe?g|webp|gif)(\?|$)/i.test(String(moment?.external_url || ''));
+}
+
 function getPlatformLabel(platform) {
   return PLATFORM_LABELS[platform] || 'Link externo';
 }
@@ -42,6 +47,9 @@ export function createPublishedMomentRow(
     const rawThumb = safeUrl(moment.thumbnail_url);
     const thumbSrc = rawThumb ? appendCacheBuster(rawThumb, cacheBust) : null;
     const externalHref = safeUrl(moment.external_url);
+    // Photos have nothing to animate: their 'preview' is the post image used as cover
+    const isPhoto = isPhotoLikeMoment(moment);
+    const hasCover = Boolean(rawThumb);
 
     // 1. 9:16 compact media preview box
     const mediaBox = el('div', { className: 'admin-moment-thumb' });
@@ -87,9 +95,13 @@ export function createPublishedMomentRow(
         moment.is_live
           ? el('span', { className: 'badge badge--live', text: 'LIVE ATIVA' })
           : null,
-        hasPreview
-          ? el('span', { className: 'badge badge--success', text: 'Com prévia' })
-          : el('span', { className: 'badge badge--warning', text: 'Sem prévia' }),
+        isPhoto
+          ? hasCover
+            ? el('span', { className: 'badge badge--success', text: 'Com foto' })
+            : el('span', { className: 'badge badge--warning', text: 'Sem foto' })
+          : hasPreview
+            ? el('span', { className: 'badge badge--success', text: 'Com prévia' })
+            : el('span', { className: 'badge badge--warning', text: 'Sem prévia' }),
         el('span', { className: 'badge', text: getPlatformLabel(moment.platform) }),
         el('span', { className: 'badge', text: getCategoryLabel(moment.category) }),
         el('span', { className: 'badge mono', text: `${moment.content_type || 'reel'} · ${moment.card_size || '9:16'}` }),
@@ -132,8 +144,14 @@ export function createPublishedMomentRow(
 
     const regenBtn = el('button', {
       type: 'button',
-      className: `btn ${hasPreview ? 'btn--secondary' : 'btn--primary'} btn--sm`,
-      text: hasPreview ? 'Refazer prévia' : 'Gerar prévia',
+      className: `btn ${(isPhoto ? hasCover : hasPreview) ? 'btn--secondary' : 'btn--primary'} btn--sm`,
+      text: isPhoto
+        ? hasCover
+          ? 'Buscar foto de novo'
+          : 'Buscar foto do post'
+        : hasPreview
+          ? 'Refazer prévia'
+          : 'Gerar prévia',
       onClick: async () => {
         clearNode(feedbackSlot);
         const rawVal = String(startInput.value ?? '').trim();
@@ -151,7 +169,7 @@ export function createPublishedMomentRow(
         const originalText = regenBtn.textContent;
         regenBtn.disabled = true;
         startInput.disabled = true;
-        regenBtn.textContent = 'Gerando...';
+        regenBtn.textContent = isPhoto ? 'Buscando foto...' : 'Gerando...';
 
         try {
           const { data } = await api.post(
@@ -167,7 +185,7 @@ export function createPublishedMomentRow(
             thumbnail_url: data?.thumbnail_url || data?.moment?.thumbnail_url || moment.thumbnail_url,
           };
           cacheBust = Date.now();
-          showToast('Prévia animada gerada com sucesso!', 'success');
+          showToast(isPhoto ? 'Foto do post aplicada como capa!' : 'Prévia animada gerada com sucesso!', 'success');
           render();
           if (typeof onUpdated === 'function') {
             onUpdated(moment);
@@ -188,6 +206,52 @@ export function createPublishedMomentRow(
           showToast(errMsg, 'error');
         }
       },
+    });
+
+    // Manual cover: for photo posts that can't be fetched automatically (or a custom cover)
+    const coverFileInput = el('input', {
+      type: 'file',
+      accept: 'image/png,image/jpeg,image/webp',
+      style: 'display:none;',
+      'aria-label': `Enviar foto de capa para ${moment.title}`,
+    });
+    const coverUploadBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--secondary btn--sm',
+      text: isPhoto ? 'Enviar foto' : 'Enviar capa',
+      onClick: () => coverFileInput.click(),
+    });
+    coverFileInput.addEventListener('change', async () => {
+      const file = coverFileInput.files && coverFileInput.files[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        showToast('Imagem muito grande (máx. 8 MB).', 'error');
+        coverFileInput.value = '';
+        return;
+      }
+      const formData = new FormData();
+      formData.append('image', file);
+      const originalText = coverUploadBtn.textContent;
+      coverUploadBtn.disabled = true;
+      coverUploadBtn.textContent = 'Enviando...';
+      try {
+        const { data } = await api.postForm(`/admin/moments/${moment.id}/cover`, formData, { auth: true });
+        moment = {
+          ...moment,
+          ...(data?.moment || {}),
+          thumbnail_url: data?.thumbnail_url || data?.moment?.thumbnail_url || moment.thumbnail_url,
+        };
+        cacheBust = Date.now();
+        showToast('Foto de capa atualizada!', 'success');
+        render();
+        if (typeof onUpdated === 'function') onUpdated(moment);
+      } catch (err) {
+        coverUploadBtn.disabled = false;
+        coverUploadBtn.textContent = originalText;
+        showToast(err.message || 'Erro ao enviar a foto.', 'error');
+      } finally {
+        coverFileInput.value = '';
+      }
     });
 
     const deleteBtn = el('button', {
@@ -328,11 +392,15 @@ export function createPublishedMomentRow(
         saveFormatBtn,
       ]),
       el('div', { className: 'admin-moment-controls__row' }, [
-        el('label', { className: 'admin-moment-start-field' }, [
-          el('span', { className: 'field__label', text: 'Início (seg)' }),
-          startInput,
-        ]),
+        isPhoto
+          ? null
+          : el('label', { className: 'admin-moment-start-field' }, [
+              el('span', { className: 'field__label', text: 'Início (seg)' }),
+              startInput,
+            ]),
         regenBtn,
+        coverUploadBtn,
+        coverFileInput,
         el('button', {
           type: 'button',
           className: 'btn btn--secondary btn--sm',

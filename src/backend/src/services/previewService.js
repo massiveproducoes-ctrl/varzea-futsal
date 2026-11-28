@@ -15,6 +15,23 @@ const FFMPEG_TIMEOUT_MS = 30_000;
 const MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const PREVIEW_DURATION_SECONDS = '3.5';
 const MIN_VALID_PREVIEW_BYTES = 1024;
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+const PHOTO_CONTENT_TYPES = new Set(['photo', 'carousel']);
+
+export function isPhotoMoment(moment) {
+  if (!moment) return false;
+  if (PHOTO_CONTENT_TYPES.has(moment.content_type)) return true;
+  try {
+    const parsed = new URL(String(moment.external_url || ''));
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if ((host === 'instagram.com' || host === 'm.instagram.com') && parsed.pathname.startsWith('/p/')) {
+      return true;
+    }
+    return /\.(png|jpe?g|webp|gif)$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
 
 function assertHttpUrl(externalUrl) {
   if (typeof externalUrl !== 'string' || !externalUrl.trim()) {
@@ -68,7 +85,180 @@ export function createPreviewService({
   runCommand = execFilePromisified,
   tmpBaseDir = os.tmpdir(),
   getInstagramCookies = () => process.env.INSTAGRAM_COOKIES,
+  fetchImpl = (...args) => globalThis.fetch(...args),
 } = {}) {
+  async function writeCookiesFile(tmpDir, rawCookies) {
+    const cookiesContent = normalizeCookiesContent(rawCookies);
+    if (!cookiesContent) return null;
+    const cookiesPath = path.join(tmpDir, 'cookies.txt');
+    await fs.writeFile(cookiesPath, cookiesContent, 'utf8');
+    return cookiesPath;
+  }
+
+  // 1st source: yt-dlp metadata. Instagram image posts have no video formats, so
+  // --ignore-no-formats-error is required to still get the thumbnails list.
+  async function findPhotoUrlViaYtDlp(normalizedUrl, cookiesPath) {
+    try {
+      const { stdout } = await runCommand(
+        'yt-dlp',
+        [
+          '--no-playlist',
+          '--no-warnings',
+          '--skip-download',
+          '--ignore-no-formats-error',
+          '--dump-single-json',
+          ...(cookiesPath ? ['--cookies', cookiesPath] : []),
+          normalizedUrl,
+        ],
+        { timeout: YT_DLP_TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES },
+      );
+      const info = JSON.parse(String(stdout || '{}'));
+      const first = Array.isArray(info.entries) && info.entries.length ? info.entries[0] : info;
+      const thumbs = Array.isArray(first.thumbnails) ? first.thumbnails : [];
+      const best = [...thumbs]
+        .filter((t) => t && typeof t.url === 'string')
+        .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0))[0];
+      return best?.url || first.thumbnail || info.thumbnail || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // 2nd source: Open Graph image of the public post page.
+  async function findPhotoUrlViaOpenGraph(normalizedUrl) {
+    try {
+      const res = await fetchImpl(normalizedUrl, {
+        headers: { 'User-Agent': 'facebookexternalhit/1.1', Accept: 'text/html' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      const match =
+        /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(html) ||
+        /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(html);
+      return match ? match[1].replace(/&amp;/g, '&') : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function downloadImage(imageUrl) {
+    const res = await fetchImpl(imageUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      throw AppError.unprocessable('Não foi possível baixar a foto do post.');
+    }
+    const contentType = String(res.headers?.get?.('content-type') || '').split(';')[0].trim();
+    if (!contentType.startsWith('image/')) {
+      throw AppError.unprocessable('O link encontrado não é uma imagem.');
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length < 512 || buffer.length > MAX_PHOTO_BYTES) {
+      throw AppError.unprocessable('A foto do post é inválida ou grande demais.');
+    }
+    return { buffer, contentType };
+  }
+
+  // Shared by the automatic flow and the manual admin upload: normalizes to WebP
+  // (max 1080px wide) when ffmpeg is available, otherwise stores the original.
+  async function storePhotoCover(momentId, { buffer, contentType }, tmpDir) {
+    let finalBuffer = buffer;
+    let finalType = contentType;
+    let filename = `cover.${(contentType.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`;
+    try {
+      const srcPath = path.join(tmpDir, 'cover-source');
+      const outPath = path.join(tmpDir, 'cover.webp');
+      await fs.writeFile(srcPath, buffer);
+      await runCommand(
+        'ffmpeg',
+        ['-y', '-i', srcPath, '-vf', "scale='min(1080,iw)':-2", '-frames:v', '1', '-q:v', '80', outPath],
+        { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES },
+      );
+      if (await hasUsableFile(outPath, 256)) {
+        finalBuffer = await fs.readFile(outPath);
+        finalType = 'image/webp';
+        filename = 'cover.webp';
+      }
+    } catch {
+      // keep original image
+    }
+
+    const upload = await storageRepository.uploadMomentPreviewFile({
+      momentId,
+      filename,
+      buffer: finalBuffer,
+      contentType: finalType,
+    });
+    const updatedMoment = await momentRepository.update(momentId, {
+      thumbnail_url: upload.publicUrl,
+      preview_url: null,
+    });
+    return {
+      moment_id: momentId,
+      preview_url: null,
+      thumbnail_url: upload.publicUrl,
+      moment: updatedMoment,
+    };
+  }
+
+  async function withTmpDir(momentId, fn) {
+    const safeMomentId = String(momentId).replace(/[^a-zA-Z0-9_-]/g, '');
+    const tmpDir = path.join(
+      tmpBaseDir,
+      `vf-photo-${safeMomentId}-${crypto.randomBytes(4).toString('hex')}`,
+    );
+    await fs.mkdir(tmpDir, { recursive: true });
+    try {
+      return await fn(tmpDir);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async function generatePhotoCover(momentId, externalUrl, options = {}) {
+    if (!momentId || typeof momentId !== 'string') {
+      throw AppError.badRequest('Identificador do lance inválido.');
+    }
+    const normalizedUrl = assertHttpUrl(externalUrl);
+
+    return withTmpDir(momentId, async (tmpDir) => {
+      let imageUrl = null;
+      if (/\.(png|jpe?g|webp|gif)(\?|$)/i.test(new URL(normalizedUrl).pathname)) {
+        imageUrl = normalizedUrl;
+      } else {
+        const rawCookies =
+          options.instagramCookies !== undefined ? options.instagramCookies : getInstagramCookies();
+        const cookiesPath = await writeCookiesFile(tmpDir, rawCookies);
+        imageUrl =
+          (await findPhotoUrlViaYtDlp(normalizedUrl, cookiesPath)) ||
+          (await findPhotoUrlViaOpenGraph(normalizedUrl));
+      }
+
+      if (!imageUrl) {
+        throw AppError.unprocessable(
+          'Não foi possível encontrar a foto deste post automaticamente. Envie a imagem manualmente em "Enviar foto".',
+        );
+      }
+
+      const image = await downloadImage(imageUrl);
+      return storePhotoCover(momentId, image, tmpDir);
+    });
+  }
+
+  async function uploadPhotoCover(momentId, file) {
+    if (!file?.buffer) {
+      throw AppError.badRequest('Envie uma imagem PNG, JPG ou WEBP.');
+    }
+    const moment = await momentRepository.findById(momentId, { includeUnavailable: true });
+    if (!moment) throw AppError.notFound('Lance não encontrado.');
+    return withTmpDir(momentId, (tmpDir) =>
+      storePhotoCover(momentId, { buffer: file.buffer, contentType: file.mimetype }, tmpDir),
+    );
+  }
+
   async function runFfmpegPreview(sourcePath, previewPath, startSeconds) {
     const args = [
       '-y',
@@ -277,16 +467,36 @@ export function createPreviewService({
       );
     }
 
+    // Photos have nothing to animate: fetch the post's image as the card cover
+    if (isPhotoMoment(moment)) {
+      const result = await generatePhotoCover(moment.id, moment.external_url, options);
+      if (!PHOTO_CONTENT_TYPES.has(moment.content_type)) {
+        // e.g. an Instagram /p/ post saved as "reel": fix its Bento format too
+        const fixed = await momentRepository.update(moment.id, {
+          content_type: 'photo',
+          card_size: '1:1',
+        });
+        return { ...result, moment: fixed || result.moment };
+      }
+      return result;
+    }
+
     return generateMomentPreview(moment.id, moment.external_url, options);
   }
 
   return {
     generateMomentPreview,
     regenerateMomentPreview,
+    generatePhotoCover,
+    uploadPhotoCover,
   };
 }
 
 export const previewService = createPreviewService();
+
+export function generatePhotoCover(momentId, externalUrl, options = {}) {
+  return previewService.generatePhotoCover(momentId, externalUrl, options);
+}
 
 export function generateMomentPreview(momentId, externalUrl, options = {}) {
   return previewService.generateMomentPreview(momentId, externalUrl, options);

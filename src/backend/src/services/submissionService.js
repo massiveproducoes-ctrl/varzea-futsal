@@ -519,7 +519,22 @@ export function createSubmissionService({
       });
 
       // Trigger animated MP4/WebP preview generation in background (never blocks or fails approval)
-      const skipPreviewTypes = new Set(['live', 'photo', 'promo']);
+      // Photos: fetch the post image as cover (nothing to animate), in background
+      if (
+        entityType === 'moment' &&
+        published?.id &&
+        published?.external_url &&
+        (published?.content_type === 'photo' || published?.content_type === 'carousel') &&
+        typeof previewService?.generatePhotoCover === 'function'
+      ) {
+        Promise.resolve()
+          .then(() => previewService.generatePhotoCover(published.id, published.external_url))
+          .catch((error) => {
+            console.error('[PHOTO COVER FAILED]', published.id, published.external_url, error?.message);
+          });
+      }
+
+      const skipPreviewTypes = new Set(['live', 'photo', 'carousel', 'promo']);
       if (
         entityType === 'moment' &&
         published?.id &&

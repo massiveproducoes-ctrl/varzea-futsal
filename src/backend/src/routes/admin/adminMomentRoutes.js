@@ -2,6 +2,12 @@ import { Router } from 'express';
 import { momentService as defaultMomentService } from '../../services/momentService.js';
 import { previewService as defaultPreviewService } from '../../services/previewService.js';
 import { repostKitService as defaultRepostKitService } from '../../services/repostKitService.js';
+import { createImageUploadMiddleware } from '../../middlewares/uploadMiddleware.js';
+
+const momentCoverUpload = createImageUploadMiddleware({
+  fieldName: 'image',
+  maxSizeBytes: 8 * 1024 * 1024,
+});
 import {
   parseBody,
   parseParams,
@@ -60,6 +66,17 @@ export function createAdminMomentRoutes({
       const { id } = parseParams(uuidParamSchema, req.params);
       const body = parseBody(regeneratePreviewSchema, req.body || {});
       const data = await previewService.regenerateMomentPreview(id, body);
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Manual cover upload (photo posts that can't be fetched, or a custom cover)
+  router.post('/:id/cover', momentCoverUpload, async (req, res, next) => {
+    try {
+      const { id } = parseParams(uuidParamSchema, req.params);
+      const data = await previewService.uploadPhotoCover(id, req.file);
       res.status(200).json({ data });
     } catch (error) {
       next(error);
