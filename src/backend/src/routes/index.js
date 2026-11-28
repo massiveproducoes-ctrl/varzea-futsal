@@ -12,6 +12,7 @@ import { createMomentRoutes } from './momentRoutes.js';
 import { createSubmissionRoutes } from './submissionRoutes.js';
 import { createAdminAuthRoutes } from './admin/adminAuthRoutes.js';
 import { createAdminDashboardRoutes } from './admin/adminDashboardRoutes.js';
+import { createAdminSubmissionRoutes } from './admin/adminSubmissionRoutes.js';
 
 export function createApiRouter({ services = {}, middlewares = {} } = {}) {
   const router = Router();
@@ -47,6 +48,13 @@ export function createApiRouter({ services = {}, middlewares = {} } = {}) {
     '/admin/dashboard',
     createAdminDashboardRoutes({
       adminDashboardService: services.adminDashboardService,
+      authMiddleware,
+    }),
+  );
+  router.use(
+    '/admin/submissions',
+    createAdminSubmissionRoutes({
+      submissionService: services.submissionService,
       authMiddleware,
     }),
   );
