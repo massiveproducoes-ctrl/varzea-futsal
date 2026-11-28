@@ -77,7 +77,9 @@ export function createSubmissionRepository(getClient = getSupabaseAdminClient) {
       if (!url) return false;
       const client = getClient();
 
-      const [proofRes, payloadRes] = await Promise.all([
+      // Raw links carry volatile params (?igsh=, ?evlk=...), so also match the
+      // canonical form stored in source_url_canonical.
+      const [proofRes, payloadRes, canonicalRes] = await Promise.all([
         client
           .from('submissions')
           .select('id')
@@ -88,16 +90,20 @@ export function createSubmissionRepository(getClient = getSupabaseAdminClient) {
           .select('id')
           .eq('payload->>external_url', url)
           .limit(1),
+        client
+          .from('submissions')
+          .select('id')
+          .eq('source_url_canonical', url)
+          .limit(1),
       ]);
 
-      if (proofRes.error) {
-        throw mapSupabaseError(proofRes.error, 'Erro ao verificar duplicidade na fila.');
-      }
-      if (payloadRes.error) {
-        throw mapSupabaseError(payloadRes.error, 'Erro ao verificar duplicidade de link na fila.');
+      for (const res of [proofRes, payloadRes, canonicalRes]) {
+        if (res.error) {
+          throw mapSupabaseError(res.error, 'Erro ao verificar duplicidade de link na fila.');
+        }
       }
 
-      return Boolean((proofRes.data && proofRes.data.length > 0) || (payloadRes.data && payloadRes.data.length > 0));
+      return [proofRes, payloadRes, canonicalRes].some((res) => res.data && res.data.length > 0);
     },
 
     async countByStatus(status = 'pending') {

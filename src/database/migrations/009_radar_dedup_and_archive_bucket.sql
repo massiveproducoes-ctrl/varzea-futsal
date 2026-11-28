@@ -3,6 +3,8 @@
 -- Idempotent & Non-Destructive — preserves all existing rows.
 -- ============================================================================
 
+-- NOTE: no lower(): Instagram/YouTube IDs are case-sensitive. The backend re-canonicalizes
+--       (canonicalizeMediaUrl) on every write; this backfill is only a best-effort seed.
 -- 1. submissions.source_url_canonical + safe backfill + conditional UNIQUE index
 ALTER TABLE public.submissions
   ADD COLUMN IF NOT EXISTS source_url_canonical TEXT;
@@ -11,7 +13,7 @@ UPDATE public.submissions
 SET source_url_canonical = NULLIF(
   regexp_replace(
     regexp_replace(
-      lower(trim(COALESCE(NULLIF(trim(payload->>'external_url'), ''), NULLIF(trim(proof_url), '')))),
+      trim(COALESCE(NULLIF(trim(payload->>'external_url'), ''), NULLIF(trim(proof_url), ''))),
       '[?#].*$',
       ''
     ),
@@ -52,7 +54,7 @@ UPDATE public.moments
 SET source_url_canonical = NULLIF(
   regexp_replace(
     regexp_replace(
-      lower(trim(external_url)),
+      trim(external_url),
       '[?#].*$',
       ''
     ),

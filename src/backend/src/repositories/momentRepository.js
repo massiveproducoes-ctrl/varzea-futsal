@@ -242,16 +242,19 @@ export function createMomentRepository(getClient = getSupabaseAdminClient) {
     async existsByExternalUrl(url) {
       if (!url) return false;
       const client = getClient();
-      const { data, error } = await client
-        .from('moments')
-        .select('id')
-        .eq('external_url', url)
-        .limit(1);
+      // Published links often keep volatile params (?evlk=, ?avpt=...): also
+      // match the canonical form stored in source_url_canonical.
+      const results = await Promise.all([
+        client.from('moments').select('id').eq('external_url', url).limit(1),
+        client.from('moments').select('id').eq('source_url_canonical', url).limit(1),
+      ]);
 
-      if (error) {
-        throw mapSupabaseError(error, 'Erro ao verificar duplicidade nos vídeos publicados.');
+      for (const { error } of results) {
+        if (error) {
+          throw mapSupabaseError(error, 'Erro ao verificar duplicidade nos vídeos publicados.');
+        }
       }
-      return Boolean(data && data.length > 0);
+      return results.some(({ data }) => Boolean(data && data.length > 0));
     },
 
     async count() {
