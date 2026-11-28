@@ -24,9 +24,33 @@
   }
 }
 
-/* Home Bento Mosaic (Mixed proportions: 9:16, 16:9, 1:1, 3:4) */
+/* Home Scoreboard Strip (Compact ~35% smaller to lift Bento Mosaic into primary fold) */
 .home-scoreboard-bar {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-3);
+}
+
+.home-scoreboard-bar .section-header {
+  margin-bottom: var(--space-2);
+}
+
+.home-scoreboard-bar .section-title {
+  font-size: 0.95rem;
+}
+
+.home-scoreboard-bar .chip-row {
+  gap: 0.35rem;
+  padding-bottom: 0.25rem;
+  margin-bottom: var(--space-2);
+}
+
+.home-scoreboard-bar .chip {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.7rem;
+}
+
+.home-scoreboard-bar .h-scroll {
+  gap: 0.5rem;
+  padding-bottom: 0.25rem;
 }
 
 .home-bento-section {
