@@ -1,4 +1,4 @@
-import { PORTAL_NAME, PORTAL_SHORT_MARK } from '../config.js';
+import { PORTAL_NAME } from '../config.js';
 import { clearNode, el } from '../utils/dom.js';
 
 const PRIMARY_NAV_ITEMS = Object.freeze([
@@ -22,7 +22,14 @@ export function renderAppShell(mountNode, { currentPath = '/' } = {}) {
         'a',
         { href: '/', className: 'brand-link', dataset: { link: 'true' } },
         [
-          el('span', { className: 'brand-mark', text: PORTAL_SHORT_MARK }),
+          el('img', {
+            src: '/assets/vf-monogram.svg',
+            alt: '',
+            'aria-hidden': 'true',
+            className: 'brand-logo',
+            width: '37',
+            height: '28',
+          }),
           el('span', { text: PORTAL_NAME }),
         ],
       ),

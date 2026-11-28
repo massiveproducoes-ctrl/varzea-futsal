@@ -51,6 +51,7 @@ test('index.html loads Geist + Geist Mono with pt-BR/UTF-8, zero unapproved exte
 
   assert.match(html, /<html lang="pt-BR">/);
   assert.match(html, /<meta charset="UTF-8"/);
+  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/assets\/vf-monogram\.svg"/);
   assert.match(html, /Geist\+Mono/);
   assert.match(html, /family=Geist:/);
   assert.match(html, /<script type="module" src="\/js\/main\.js"><\/script>/);
@@ -58,6 +59,27 @@ test('index.html loads Geist + Geist Mono with pt-BR/UTF-8, zero unapproved exte
   // Must NOT load any external JS scripts via CDN (C06)
   const externalScripts = html.match(/<script[^>]+src="https?:\/\//gi) || [];
   assert.equal(externalScripts.length, 0);
+});
+
+test('Official VF brand SVG assets exist, are pure flat vectors (no raster/gradients/shadows), and are wired in UI', () => {
+  const monogramPath = path.join(FRONTEND_DIR, 'assets/vf-monogram.svg');
+  const lockupPath = path.join(FRONTEND_DIR, 'assets/vf-lockup.svg');
+
+  for (const svgPath of [monogramPath, lockupPath]) {
+    assert.ok(fs.existsSync(svgPath), `Missing SVG asset: ${svgPath}`);
+    const content = fs.readFileSync(svgPath, 'utf8');
+    assert.match(content, /<svg\b[^>]*viewBox="0 0 /);
+    assert.equal(/<image\b/i.test(content), false, `${svgPath} must not embed raster images`);
+    assert.equal(/gradient/i.test(content), false, `${svgPath} must not use gradients (C09)`);
+    assert.equal(/<filter\b|drop-shadow|feDropShadow/i.test(content), false, `${svgPath} must not use shadows (C10)`);
+  }
+
+  const appShellSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'js/components/appShell.js'), 'utf8');
+  assert.ok(appShellSrc.includes('/assets/vf-monogram.svg'));
+  assert.equal(appShellSrc.includes('brand-mark'), false);
+
+  const adminLoginSrc = fs.readFileSync(path.join(FRONTEND_DIR, 'js/pages/adminLoginPage.js'), 'utf8');
+  assert.ok(adminLoginSrc.includes('/assets/vf-lockup.svg'));
 });
 
 test('Cloudflare Pages _redirects file configures SPA fallback (C01, D02)', () => {

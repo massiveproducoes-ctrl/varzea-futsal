@@ -29,21 +29,29 @@
   font-weight: 700;
   font-size: var(--text-base);
   letter-spacing: -0.02em;
+  flex-shrink: 0;
 }
 
-.brand-mark {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background-color: var(--color-surface);
-  display: inline-flex;
+.brand-logo {
+  height: 28px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+}
+
+.admin-login-brand {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--color-text);
+  margin-bottom: var(--space-5);
+}
+
+.admin-login-brand__logo {
+  height: 100px;
+  width: auto;
+  max-width: 100%;
+  display: block;
 }
 
 .desktop-nav {
@@ -97,6 +105,10 @@
 }
 
 @media (min-width: 768px) {
+  .brand-logo {
+    height: 30px;
+  }
+
   .desktop-nav {
     display: flex;
   }

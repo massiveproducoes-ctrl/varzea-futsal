@@ -1,3 +1,4 @@
+import { PORTAL_NAME } from '../config.js';
 import {
   api,
   clearAdminToken,
@@ -111,5 +112,16 @@ export async function renderAdminLoginPage({ container, navigate }) {
     ],
   );
 
+  const brandHeader = el('div', { className: 'admin-login-brand' }, [
+    el('img', {
+      src: '/assets/vf-lockup.svg',
+      alt: PORTAL_NAME,
+      className: 'admin-login-brand__logo',
+      width: '142',
+      height: '100',
+    }),
+  ]);
+
+  pageWrap.appendChild(brandHeader);
   pageWrap.appendChild(formEl);
 }
