@@ -604,3 +604,150 @@ test('mapSupabaseError turns PGRST204 / 23502 into clear 4xx PT-BR messages inst
   assert.equal(notNull.statusCode, 422);
   assert.match(notNull.message, /"start_date"/);
 });
+
+// ---------------------------------------------------------------------------
+// Regression (prod 2026-11-28): videos sent with type "Torneio" became duplicate
+// tournaments instead of Bento moments.
+// ---------------------------------------------------------------------------
+const SUB_WRONG_TYPE = '9e000000-0000-4000-8000-0000000000c1';
+const EXISTING_TOURNAMENT = {
+  id: 'c43ca02c-384a-401b-9168-dfb4ae754d40',
+  name: 'Campeonato de Futsal de Aturiaí',
+  edition: '2026',
+  slug: 'campeonato-de-futsal-de-aturiai-2026',
+};
+
+function buildWrongTypeSetup({ tournamentExists = true } = {}) {
+  const store = new Map([
+    [
+      SUB_WRONG_TYPE,
+      {
+        id: SUB_WRONG_TYPE,
+        submission_type: 'tournament',
+        payload: {
+          name: 'Campeonato de Futsal de Aturiaí',
+          edition: '2026',
+          city: 'Vila de Aturiaí',
+          state_code: 'PA',
+          details: 'GOLAÇO EM ATURIAÍ',
+          description: 'GOLAÇO NA FINAL EM ATURIAÍ',
+        },
+        proof_url: 'https://www.instagram.com/reel/DgS0KERRqJp/?utm_source=ig_web_copy_link',
+        data_origin: 'community_submission',
+        status: 'pending',
+      },
+    ],
+  ]);
+  const moments = [];
+  const tournaments = [];
+  const slugLookups = [];
+
+  const submissionService = createSubmissionService({
+    submissionRepository: {
+      async findById(id) {
+        return store.get(id) || null;
+      },
+      async update(id, patch) {
+        const updated = { ...store.get(id), ...patch };
+        store.set(id, updated);
+        return updated;
+      },
+    },
+    momentRepository: {
+      async create(payload) {
+        for (const key of Object.keys(payload)) {
+          if (!MOMENTS_COLUMNS.has(key)) throw new Error(`unknown moments column ${key}`);
+        }
+        const created = { id: '80000000-0000-4000-8000-0000000000c1', ...payload };
+        moments.push(created);
+        return created;
+      },
+    },
+    tournamentRepository: {
+      async findBySlug(slug) {
+        slugLookups.push(slug);
+        return tournamentExists && slug === EXISTING_TOURNAMENT.slug ? EXISTING_TOURNAMENT : null;
+      },
+      async create(payload) {
+        const created = { id: '60000000-0000-4000-8000-0000000000c9', ...payload };
+        tournaments.push(created);
+        return created;
+      },
+    },
+    previewService: {
+      async generateMomentPreview() {
+        return null;
+      },
+    },
+  });
+
+  const adminAuthService = {
+    async verifyAdminToken(token) {
+      if (token === 'admin-jwt') return { id: 'admin-uuid-1', role: 'admin' };
+      throw AppError.unauthorized('Token inválido.');
+    },
+  };
+  const app = createApp({ services: { submissionService, adminAuthService } });
+  return { app, store, moments, tournaments, slugLookups };
+}
+
+test('approve with publish_as=moment turns a "Torneio" submission with a reel link into a Bento moment linked to the existing tournament', async () => {
+  const { app, store, moments, tournaments } = buildWrongTypeSetup();
+
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_WRONG_TYPE}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ publish_as: 'moment' });
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(tournaments.length, 0, 'must not create a tournament');
+  assert.equal(moments.length, 1);
+  assert.equal(moments[0].title, 'GOLAÇO NA FINAL EM ATURIAÍ');
+  assert.match(moments[0].external_url, /instagram\.com\/reel\/DgS0KERRqJp/);
+  assert.equal(moments[0].tournament_id, EXISTING_TOURNAMENT.id);
+  assert.equal(moments[0].state_code, 'PA');
+  assert.equal(moments[0].category, 'goals');
+
+  const sub = store.get(SUB_WRONG_TYPE);
+  assert.equal(sub.status, 'approved');
+  assert.equal(sub.submission_type, 'moment');
+  assert.equal(sub.published_entity_type, 'moment');
+});
+
+test('approving a tournament that already exists (same name + edition) returns 409 instead of creating a "-2" duplicate', async () => {
+  const { app, store, tournaments } = buildWrongTypeSetup();
+
+  const res = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_WRONG_TYPE}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({});
+
+  assert.equal(res.status, 409);
+  assert.match(JSON.stringify(res.body), /Já existe o torneio/);
+  assert.equal(tournaments.length, 0);
+  assert.equal(store.get(SUB_WRONG_TYPE).status, 'pending');
+
+  const forced = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_WRONG_TYPE}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ allow_duplicate: true });
+  assert.equal(forced.status, 200);
+  assert.equal(tournaments.length, 1);
+});
+
+test('approving a brand-new tournament still works and publish_as rejects unknown values', async () => {
+  const { app, tournaments } = buildWrongTypeSetup({ tournamentExists: false });
+  const bad = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_WRONG_TYPE}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({ publish_as: 'venue' });
+  assert.equal(bad.status, 422);
+
+  const ok = await request(app)
+    .post(`/api/v1/admin/submissions/${SUB_WRONG_TYPE}/approve`)
+    .set('Authorization', 'Bearer admin-jwt')
+    .send({});
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(tournaments.length, 1);
+  assert.equal('details' in tournaments[0], false);
+});

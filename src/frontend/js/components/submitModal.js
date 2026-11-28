@@ -10,8 +10,8 @@ import { showToast } from './toast.js';
 
 export const SUBMISSION_TYPE_OPTIONS = Object.freeze([
   { value: 'match_result', label: 'Resultado de Partida' },
-  { value: 'moment', label: 'Vídeo / Lance 9:16' },
-  { value: 'tournament', label: 'Torneio' },
+  { value: 'moment', label: 'Vídeo / Lance (gol, jogada, reel)' },
+  { value: 'tournament', label: 'Cadastrar Torneio (sem vídeo)' },
   { value: 'player', label: 'Jogador' },
   { value: 'creator', label: 'Canal / Influenciador' },
   { value: 'venue', label: 'Ginásio' },

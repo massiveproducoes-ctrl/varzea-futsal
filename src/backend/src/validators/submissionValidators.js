@@ -137,6 +137,10 @@ export const patchSubmissionSchema = z
 export const approveSubmissionSchema = z.object({
   normalized_payload: plainObjectSchema.optional(),
   target_entity_id: uuidSchema.optional(),
+  publish_as: z
+    .enum(['moment'], { errorMap: () => ({ message: 'publish_as aceita apenas "moment".' }) })
+    .optional(),
+  allow_duplicate: z.boolean().optional(),
   reviewer_notes: z
     .string()
     .trim()

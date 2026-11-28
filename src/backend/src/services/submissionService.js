@@ -11,6 +11,7 @@ import { momentRepository as defaultMomentRepository } from '../repositories/mom
 import { detectMomentFormat, resolveVideoEmbed } from './momentService.js';
 import { previewService as defaultPreviewService } from './previewService.js';
 import { canonicalizeMediaUrl } from './radarWorkerService.js';
+import { slugify } from '../repositories/repositoryUtils.js';
 import { buildSocialCaption } from './repostKitService.js';
 
 const SUBMISSION_TYPE_TO_ENTITY = Object.freeze({
@@ -169,6 +170,48 @@ export function createSubmissionService({
       default:
         throw AppError.badRequest('Tipo de submissão não suportado para publicação.');
     }
+  }
+
+  async function findExistingTournament(payload = {}) {
+    if (typeof tournamentRepository?.findBySlug !== 'function') return null;
+    const name = String(payload.name || '').trim();
+    if (!name) return null;
+    const edition = String(payload.edition || payload.season_year || '').trim();
+    const baseSlug = slugify(payload.slug || `${name}-${edition}`);
+    try {
+      return await tournamentRepository.findBySlug(baseSlug);
+    } catch {
+      return null;
+    }
+  }
+
+  async function buildMomentPayloadFromForeignSubmission(submission, payload = {}) {
+    const title = String(
+      payload.title || payload.description || payload.details || payload.name || 'Lance da várzea',
+    ).trim();
+    const externalUrl = payload.external_url || submission.proof_url || null;
+    if (!externalUrl) {
+      throw AppError.badRequest(
+        'Para aprovar como vídeo, a submissão precisa de um link do vídeo (prova ou external_url).',
+      );
+    }
+
+    let tournamentId = payload.tournament_id || null;
+    if (!tournamentId && submission.submission_type === 'tournament') {
+      const existing = await findExistingTournament(payload);
+      tournamentId = existing?.id || null;
+    }
+
+    const contextParts = [payload.name, payload.edition].filter(Boolean);
+    return {
+      title: title.slice(0, 160),
+      category: payload.category || 'goals',
+      external_url: externalUrl,
+      state_code: payload.state_code || null,
+      tournament_id: tournamentId,
+      context: payload.context || (contextParts.length ? contextParts.join(' ') : null),
+      creator_name: payload.creator_name || null,
+    };
   }
 
   function prepareEntityPayload(submissionType, rawPayload, dataOrigin) {
@@ -402,7 +445,14 @@ export function createSubmissionService({
 
     async approveSubmission(
       id,
-      { normalized_payload, target_entity_id, reviewer_notes, reviewerId = null } = {},
+      {
+        normalized_payload,
+        target_entity_id,
+        reviewer_notes,
+        publish_as = null,
+        allow_duplicate = false,
+        reviewerId = null,
+      } = {},
     ) {
       const submission = await submissionRepository.findById(id);
       if (!submission) {
@@ -413,13 +463,33 @@ export function createSubmissionService({
         throw AppError.conflict('Esta submissão já foi revisada anteriormente.');
       }
 
-      const mergedPayload = normalized_payload
+      let mergedPayload = normalized_payload
         ? { ...submission.payload, ...normalized_payload }
         : { ...submission.payload };
 
-      const targetRepo = getRepositoryForSubmissionType(submission.submission_type);
+      // Curator may publish a submission sent with the wrong type (e.g. a video
+      // reel sent as "Torneio") as a moment instead.
+      const effectiveType = publish_as === 'moment' ? 'moment' : submission.submission_type;
+      const convertedToMoment =
+        effectiveType === 'moment' && submission.submission_type !== 'moment';
+      if (convertedToMoment) {
+        mergedPayload = await buildMomentPayloadFromForeignSubmission(submission, mergedPayload);
+      }
+
+      if (effectiveType === 'tournament' && !target_entity_id && !allow_duplicate) {
+        const existing = await findExistingTournament(mergedPayload);
+        if (existing) {
+          throw AppError.conflict(
+            `Já existe o torneio "${existing.name}" (${existing.edition || 's/ edição'}). ` +
+              'Se isto é um vídeo, use "Aprovar como vídeo"; para atualizar o torneio, informe o ID de destino.',
+            { existing_tournament_id: existing.id, existing_tournament_slug: existing.slug },
+          );
+        }
+      }
+
+      const targetRepo = getRepositoryForSubmissionType(effectiveType);
       const entityPayload = prepareEntityPayload(
-        submission.submission_type,
+        effectiveType,
         mergedPayload,
         submission.data_origin,
       );
@@ -436,8 +506,9 @@ export function createSubmissionService({
         published = await targetRepo.create(entityPayload);
       }
 
-      const entityType = SUBMISSION_TYPE_TO_ENTITY[submission.submission_type];
+      const entityType = SUBMISSION_TYPE_TO_ENTITY[effectiveType];
       const updatedSubmission = await submissionRepository.update(id, {
+        ...(convertedToMoment ? { submission_type: 'moment' } : {}),
         status: 'approved',
         payload: mergedPayload,
         reviewer_notes: reviewer_notes ?? submission.reviewer_notes ?? null,

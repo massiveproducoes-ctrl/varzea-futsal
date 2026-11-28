@@ -86,6 +86,12 @@ function makeField(label, control) {
   ]);
 }
 
+function looksLikeVideoUrl(url) {
+  return /(instagram\.com\/(reel|reels|p|tv)\/|youtube\.com\/(shorts|watch)|youtu\.be\/|tiktok\.com\/)/i.test(
+    String(url || ''),
+  );
+}
+
 function cleanOptional(val) {
   if (val === null || val === undefined) return null;
   const trimmed = String(val).trim();
@@ -729,8 +735,68 @@ export async function openAdminApprovalModal(
       },
     });
 
+    // A video link sent under another type (e.g. "Torneio") is almost always a
+    // contributor mistake: offer to publish it straight into the Bento mosaic.
+    const videoLinkCandidate = sub.proof_url || workingPayload.external_url || '';
+    const showApproveAsVideo = type !== 'moment' && looksLikeVideoUrl(videoLinkCandidate);
+    const approveAsVideoBtn = showApproveAsVideo
+      ? el('button', {
+          type: 'button',
+          className: 'btn btn--primary btn--sm',
+          text: 'Aprovar como vídeo (mosaico)',
+          onClick: async () => {
+            let parsedPayload;
+            try {
+              parsedPayload = getFinalPayload();
+            } catch {
+              showToast('JSON do payload inválido.', 'error');
+              return;
+            }
+            approveAsVideoBtn.disabled = true;
+            approveAsVideoBtn.textContent = 'Publicando vídeo...';
+            try {
+              await api.post(
+                `/admin/submissions/${sub.id}/approve`,
+                {
+                  normalized_payload: parsedPayload,
+                  publish_as: 'moment',
+                  reviewer_notes: notesInput.value.trim() || null,
+                },
+                { auth: true },
+              );
+              showToast('Publicado como vídeo no mosaico!', 'success');
+              closeAdminApprovalModal();
+              if (typeof onResolved === 'function') await onResolved();
+            } catch (err) {
+              approveAsVideoBtn.disabled = false;
+              approveAsVideoBtn.textContent = 'Aprovar como vídeo (mosaico)';
+              showToast(err.message || 'Erro ao publicar como vídeo.', 'error');
+            }
+          },
+        })
+      : null;
+    if (showApproveAsVideo) {
+      approveBtn.className = 'btn btn--secondary btn--sm';
+      approveBtn.textContent = `Aprovar como ${type === 'tournament' ? 'torneio' : 'cadastro'}`;
+    }
+    const wrongTypeBanner = showApproveAsVideo
+      ? el('div', {
+          className: 'alert-banner alert-banner--warning',
+          role: 'alert',
+          text:
+            'Este envio tem link de vídeo, mas veio como "' +
+            (type === 'tournament' ? 'Torneio' : type) +
+            '". Para aparecer no mosaico, use "Aprovar como vídeo".',
+        })
+      : null;
+
     footer = el('div', { className: 'admin-modal__footer' }, [
-      el('div', { className: 'admin-modal__footer-primary' }, [saveBtn, approveBtn]),
+      wrongTypeBanner,
+      el('div', { className: 'admin-modal__footer-primary' }, [
+        saveBtn,
+        approveBtn,
+        approveAsVideoBtn,
+      ]),
       el('div', { className: 'admin-modal__footer-reject' }, [
         el('div', { style: 'flex:1;min-width:190px;' }, [rejectionSelect]),
         rejectBtn,
