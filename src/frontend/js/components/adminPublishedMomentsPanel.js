@@ -1,0 +1,331 @@
+import { api } from '../api/apiClient.js';
+import { clearNode, el, safeUrl } from '../utils/dom.js';
+import { formatDateTime, getCategoryLabel } from '../utils/formatters.js';
+import { showToast } from './toast.js';
+
+const PLATFORM_LABELS = Object.freeze({
+  youtube_shorts: 'YouTube Shorts',
+  instagram_reels: 'Instagram Reels',
+  tiktok: 'TikTok',
+  other: 'Link externo',
+});
+
+function getPlatformLabel(platform) {
+  return PLATFORM_LABELS[platform] || 'Link externo';
+}
+
+function appendCacheBuster(url, cacheBust) {
+  if (!url || !cacheBust) return url;
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}t=${cacheBust}`;
+}
+
+export function createPublishedMomentRow(
+  initialMoment,
+  { onEdit = null, onDeleted = null, onUpdated = null } = {},
+) {
+  let moment = { ...initialMoment };
+  let cacheBust = null;
+
+  const row = el('div', { className: 'card admin-moment-row' });
+
+  function render() {
+    clearNode(row);
+
+    const hasPreview = Boolean(safeUrl(moment.preview_url));
+    const previewSrc = hasPreview ? appendCacheBuster(safeUrl(moment.preview_url), cacheBust) : null;
+    const rawThumb = safeUrl(moment.thumbnail_url);
+    const thumbSrc = rawThumb ? appendCacheBuster(rawThumb, cacheBust) : null;
+    const externalHref = safeUrl(moment.external_url);
+
+    // 1. 9:16 compact media preview box
+    const mediaBox = el('div', { className: 'admin-moment-thumb' });
+    if (previewSrc) {
+      const video = el('video', {
+        src: previewSrc,
+        poster: thumbSrc || undefined,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsinline: true,
+        preload: 'metadata',
+        className: 'admin-moment-thumb__media',
+        'aria-label': `Prévia de ${moment.title}`,
+      });
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      mediaBox.appendChild(video);
+    } else if (thumbSrc) {
+      const img = el('img', {
+        src: thumbSrc,
+        alt: moment.title || 'Miniatura do vídeo',
+        className: 'admin-moment-thumb__media',
+        loading: 'lazy',
+      });
+      img.addEventListener('error', () => {
+        mediaBox.replaceChildren(
+          el('span', { className: 'admin-moment-thumb__empty', text: 'Sem capa' }),
+        );
+      });
+      mediaBox.appendChild(img);
+    } else {
+      mediaBox.appendChild(
+        el('span', { className: 'admin-moment-thumb__empty', text: 'Sem prévia' }),
+      );
+    }
+
+    // 2. Metadata block (status, platform, title, creator, original link)
+    const creatorName = moment.creator?.name || moment.creator_name || 'Canal independente';
+    const infoBlock = el('div', { className: 'admin-moment-info' }, [
+      el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center;' }, [
+        hasPreview
+          ? el('span', { className: 'badge badge--success', text: 'Com prévia' })
+          : el('span', { className: 'badge badge--warning', text: 'Sem prévia' }),
+        el('span', { className: 'badge', text: getPlatformLabel(moment.platform) }),
+        el('span', { className: 'badge', text: getCategoryLabel(moment.category) }),
+        moment.is_featured
+          ? el('span', { className: 'badge badge--champion', text: 'Destaque' })
+          : null,
+        moment.is_available === false
+          ? el('span', { className: 'badge badge--danger', text: 'Oculto' })
+          : null,
+      ]),
+      el('strong', { className: 'admin-moment-info__title', text: moment.title }),
+      el('span', {
+        className: 'text-xs text-muted',
+        text: `Crédito: ${creatorName}${moment.published_at ? ` · ${formatDateTime(moment.published_at)}` : ''}`,
+      }),
+      externalHref
+        ? el('a', {
+            href: externalHref,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            className: 'mono text-xs admin-moment-info__link',
+            text: externalHref,
+          })
+        : el('span', { className: 'text-xs text-subtle', text: 'Link original indisponível' }),
+    ]);
+
+    // 3. Preview controls (startSeconds + Generate/Regenerate + Edit + Delete)
+    const startInput = el('input', {
+      type: 'number',
+      min: '0',
+      max: '600',
+      step: '0.5',
+      value: '1',
+      className: 'input mono admin-moment-start-input',
+      'aria-label': `Início em segundos para ${moment.title}`,
+    });
+
+    const feedbackSlot = el('div', { className: 'admin-moment-feedback' });
+
+    const regenBtn = el('button', {
+      type: 'button',
+      className: `btn ${hasPreview ? 'btn--secondary' : 'btn--primary'} btn--sm`,
+      text: hasPreview ? 'Refazer prévia' : 'Gerar prévia',
+      onClick: async () => {
+        clearNode(feedbackSlot);
+        const rawVal = String(startInput.value ?? '').trim();
+        const parsedStart = rawVal === '' ? 1 : Number(rawVal);
+
+        if (!Number.isFinite(parsedStart) || parsedStart < 0 || parsedStart > 600) {
+          const msg = 'Informe um segundo inicial válido entre 0 e 600.';
+          feedbackSlot.appendChild(
+            el('span', { className: 'text-xs', style: 'color:var(--color-danger);', text: msg }),
+          );
+          showToast(msg, 'error');
+          return;
+        }
+
+        const originalText = regenBtn.textContent;
+        regenBtn.disabled = true;
+        startInput.disabled = true;
+        regenBtn.textContent = 'Gerando...';
+
+        try {
+          const { data } = await api.post(
+            `/admin/moments/${moment.id}/regenerate-preview`,
+            { startSeconds: parsedStart },
+            { auth: true },
+          );
+
+          moment = {
+            ...moment,
+            ...(data?.moment || {}),
+            preview_url: data?.preview_url || data?.moment?.preview_url || moment.preview_url,
+            thumbnail_url: data?.thumbnail_url || data?.moment?.thumbnail_url || moment.thumbnail_url,
+          };
+          cacheBust = Date.now();
+          showToast('Prévia animada gerada com sucesso!', 'success');
+          render();
+          if (typeof onUpdated === 'function') {
+            onUpdated(moment);
+          }
+        } catch (err) {
+          regenBtn.disabled = false;
+          startInput.disabled = false;
+          regenBtn.textContent = originalText;
+          const errMsg = err.message || 'Não foi possível gerar a prévia deste vídeo.';
+          feedbackSlot.appendChild(
+            el('span', {
+              className: 'text-xs',
+              style: 'color:var(--color-danger);',
+              role: 'alert',
+              text: errMsg,
+            }),
+          );
+          showToast(errMsg, 'error');
+        }
+      },
+    });
+
+    const deleteBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--danger btn--sm',
+      text: 'Excluir vídeo',
+      onClick: async () => {
+        if (!window.confirm(`Deseja realmente excluir o vídeo "${moment.title}"?`)) {
+          return;
+        }
+        deleteBtn.disabled = true;
+        deleteBtn.textContent = 'Excluindo...';
+        try {
+          await api.delete(`/admin/moments/${moment.id}`, { auth: true });
+          showToast('Vídeo excluído com sucesso.', 'success');
+          if (typeof onDeleted === 'function') {
+            await onDeleted(moment.id);
+          } else {
+            row.remove();
+          }
+        } catch (err) {
+          deleteBtn.disabled = false;
+          deleteBtn.textContent = 'Excluir vídeo';
+          showToast(err.message || 'Erro ao excluir vídeo.', 'error');
+        }
+      },
+    });
+
+    const controlsBlock = el('div', { className: 'admin-moment-controls' }, [
+      el('div', { className: 'admin-moment-controls__row' }, [
+        el('label', { className: 'admin-moment-start-field' }, [
+          el('span', { className: 'field__label', text: 'Início (seg)' }),
+          startInput,
+        ]),
+        regenBtn,
+        typeof onEdit === 'function'
+          ? el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              text: 'Editar',
+              onClick: () => onEdit(moment),
+            })
+          : null,
+        deleteBtn,
+      ]),
+      feedbackSlot,
+    ]);
+
+    row.appendChild(
+      el('div', { className: 'admin-moment-row__main' }, [mediaBox, infoBlock]),
+    );
+    row.appendChild(controlsBlock);
+  }
+
+  render();
+  return row;
+}
+
+export async function mountAdminPublishedMomentsPanel(
+  container,
+  { onMutated } = {},
+) {
+  clearNode(container);
+  container.appendChild(el('div', { className: 'skeleton', style: 'min-height:180px;' }));
+
+  async function loadAndRender() {
+    try {
+      const { data } = await api.get('/admin/moments', {
+        auth: true,
+        query: { limit: 100 },
+      });
+      const moments = data || [];
+      const withPreviewCount = moments.filter((m) => Boolean(safeUrl(m.preview_url))).length;
+
+      clearNode(container);
+
+      const headerBar = el(
+        'div',
+        {
+          className: 'section-header',
+          style: 'margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;',
+        },
+        [
+          el('div', {}, [
+            el('h2', { className: 'section-title', text: 'Vídeos publicados & Prévias MP4' }),
+            el('p', {
+              className: 'text-xs text-muted',
+              text: `${moments.length} vídeo(s) publicado(s) · ${withPreviewCount} com prévia animada. Escolha o segundo inicial para cortar o loop de 3.5s.`,
+            }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--secondary btn--sm',
+            text: 'Atualizar lista',
+            onClick: loadAndRender,
+          }),
+        ],
+      );
+
+      container.appendChild(headerBar);
+
+      if (moments.length === 0) {
+        container.appendChild(
+          el('div', { className: 'card empty-state' }, [
+            el('strong', { text: 'Nenhum lance publicado ainda' }),
+            el('p', {
+              className: 'text-sm text-muted',
+              text: 'Aprove vídeos na Fila de Curadoria ou publique pela aba Gestão Editorial.',
+            }),
+          ]),
+        );
+        return;
+      }
+
+      const listEl = el(
+        'div',
+        { className: 'form-stack', style: 'gap:0.75rem;' },
+        moments.map((mom) =>
+          createPublishedMomentRow(mom, {
+            onDeleted: async () => {
+              if (typeof onMutated === 'function') await onMutated();
+              await loadAndRender();
+            },
+            onUpdated: () => {
+              if (typeof onMutated === 'function') onMutated();
+            },
+          }),
+        ),
+      );
+
+      container.appendChild(listEl);
+    } catch (error) {
+      clearNode(container);
+      showToast(error.message || 'Erro ao carregar vídeos publicados.', 'error');
+      container.appendChild(
+        el('div', { className: 'card empty-state' }, [
+          el('strong', { text: 'Erro ao carregar vídeos publicados' }),
+          el('p', { className: 'text-sm text-muted', text: error.message || 'Tente novamente.' }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--primary btn--sm',
+            text: 'Tentar novamente',
+            onClick: loadAndRender,
+          }),
+        ]),
+      );
+    }
+  }
+
+  await loadAndRender();
+}

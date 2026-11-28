@@ -15,6 +15,7 @@ import {
   getTournamentStatusLabel,
 } from '../utils/formatters.js';
 import { showToast } from './toast.js';
+import { createPublishedMomentRow } from './adminPublishedMomentsPanel.js';
 
 const EDITORIAL_SECTIONS = Object.freeze([
   { id: 'tournaments', label: 'Torneios & Pódio' },
@@ -658,9 +659,8 @@ export async function mountAdminEditorialPanel(
       type: 'url',
       name: 'thumbnail_url',
       className: 'input',
-      required: true,
       value: rec?.thumbnail_url || '',
-      placeholder: 'https://...',
+      placeholder: 'https://... (opcional — gerada automaticamente pela prévia)',
     });
 
     const isFeaturedInput = el('input', { type: 'checkbox', name: 'is_featured' });
@@ -680,9 +680,9 @@ export async function mountAdminEditorialPanel(
             title: String(fd.get('title') || '').trim(),
             category: String(fd.get('category') || 'goals'),
             external_url: String(fd.get('external_url') || '').trim(),
-            thumbnail_url: thumbInput.value.trim(),
-            duration_seconds: Number(fd.get('duration_seconds') || 15),
-            creator_id: String(fd.get('creator_id') || ''),
+            thumbnail_url: emptyToNull(thumbInput.value),
+            duration_seconds: toOptionalInt(fd.get('duration_seconds')),
+            creator_id: emptyToNull(fd.get('creator_id')),
             tournament_id: emptyToNull(fd.get('tournament_id')),
             match_id: emptyToNull(fd.get('match_id')),
             player_id: emptyToNull(fd.get('player_id')),
@@ -710,13 +710,13 @@ export async function mountAdminEditorialPanel(
           field('Título curto *', el('input', { type: 'text', name: 'title', className: 'input', required: true, value: rec?.title || '' })),
           field('Categoria *', makeSelect('category', categories, rec?.category || 'goals', { required: true })),
           field('Link externo público *', el('input', { type: 'url', name: 'external_url', className: 'input', required: true, value: rec?.external_url || '' })),
-          field('Duração (segundos) *', el('input', { type: 'number', min: '1', name: 'duration_seconds', className: 'input mono', required: true, value: rec?.duration_seconds ?? 30 })),
-          field('Criador / Canal autor (obrigatório — RN04) *', makeSelect('creator_id', creatorOptions(catalogs.creators, 'Selecione o canal'), rec?.creator_id || '', { required: true })),
+          field('Duração (segundos)', el('input', { type: 'number', min: '1', name: 'duration_seconds', className: 'input mono', value: rec?.duration_seconds ?? '' })),
+          field('Criador / Canal autor', makeSelect('creator_id', creatorOptions(catalogs.creators, 'Nenhum / Independente'), rec?.creator_id || '')),
           field('Jogador vinculado (CB04)', makeSelect('player_id', playerOptions(catalogs.players), rec?.player_id || '')),
           field('Torneio vinculado', makeSelect('tournament_id', tournamentOptions(catalogs.tournaments, 'Nenhum'), rec?.tournament_id || '')),
           field('UF', makeSelect('state_code', ufOptions(), rec?.state_code || '', { mono: true })),
         ]),
-        field('URL da capa vertical 9:16 *', thumbInput),
+        field('URL da capa vertical 9:16 (opcional)', thumbInput),
         createMediaUploadRow('moments', thumbInput),
         el('div', { style: 'display:flex;gap:1.25rem;flex-wrap:wrap;' }, [
           el('label', { style: 'display:flex;align-items:center;gap:0.4rem;font-size:0.875rem;' }, [
@@ -745,40 +745,33 @@ export async function mountAdminEditorialPanel(
       ],
     );
 
-    const list = el(
-      'div',
-      { className: 'form-stack', style: 'gap:0.65rem;' },
-      catalogs.moments.map((mom) =>
-        el('div', { className: 'card', style: 'padding:0.9rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;' }, [
-          el('div', {}, [
-            el('div', { style: 'display:flex;gap:0.4rem;flex-wrap:wrap;' }, [
-              el('span', { className: 'badge', text: getCategoryLabel(mom.category) }),
-              mom.is_featured ? el('span', { className: 'badge badge--champion', text: 'Destaque' }) : null,
-              !mom.is_available ? el('span', { className: 'badge badge--danger', text: 'Oculto' }) : null,
-            ]),
-            el('strong', { style: 'display:block;margin-top:0.25rem;', text: mom.title }),
-            el('span', { className: 'text-xs text-muted', text: `Crédito: ${mom.creator?.name || '—'}` }),
-          ]),
-          el('div', { style: 'display:flex;gap:0.4rem;' }, [
-            el('button', {
-              type: 'button',
-              className: 'btn btn--secondary btn--sm',
-              text: 'Editar',
-              onClick: () => {
-                editingRecord = mom;
-                renderCurrentSection();
-              },
-            }),
-            el('button', {
-              type: 'button',
-              className: 'btn btn--danger btn--sm',
-              text: 'Remover',
-              onClick: () => handleDelete('moments', mom.id, 'Vídeo'),
-            }),
-          ]),
-        ]),
-      ),
-    );
+    const list =
+      catalogs.moments.length > 0
+        ? el(
+            'div',
+            { className: 'form-stack', style: 'gap:0.65rem;' },
+            catalogs.moments.map((mom) =>
+              createPublishedMomentRow(mom, {
+                onEdit: (target) => {
+                  editingRecord = target;
+                  renderCurrentSection();
+                },
+                onDeleted: async () => {
+                  await loadAllCatalogs();
+                  if (typeof onMutated === 'function') await onMutated();
+                  renderCurrentSection();
+                },
+                onUpdated: (updated) => {
+                  catalogs.moments = catalogs.moments.map((item) =>
+                    item.id === updated.id ? { ...item, ...updated } : item,
+                  );
+                },
+              }),
+            ),
+          )
+        : el('div', { className: 'card empty-state' }, [
+            el('strong', { text: 'Nenhum lance publicado ainda' }),
+          ]);
 
     return el('div', {}, [form, list]);
   }

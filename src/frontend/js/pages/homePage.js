@@ -202,9 +202,14 @@ export async function renderHomePage({ container, searchParams }) {
               ),
             )
           : createEmptyState({
-              title: 'Nenhum vídeo encontrado para este filtro',
+              title:
+                state.region === 'ALL' && state.momentCategory === 'all'
+                  ? 'Nenhum lance publicado ainda'
+                  : 'Nenhum vídeo encontrado para este filtro',
               description:
-                'Ainda não temos vídeos 9:16 nessa combinação de região e categoria. Envie o link de um lance!',
+                state.region === 'ALL' && state.momentCategory === 'all'
+                  ? 'Envie o link de um lance da várzea com prova para estrear a vitrine!'
+                  : 'Ainda não temos vídeos 9:16 nessa combinação de região e categoria. Envie o link de um lance!',
               ctaLabel: 'Enviar vídeo com prova',
               ctaHref: '/submit',
             }),

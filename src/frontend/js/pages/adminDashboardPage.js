@@ -12,6 +12,7 @@ import {
 } from '../utils/formatters.js';
 import { showToast } from '../components/toast.js';
 import { mountAdminEditorialPanel } from '../components/adminEditorialPanel.js';
+import { mountAdminPublishedMomentsPanel } from '../components/adminPublishedMomentsPanel.js';
 
 const STATUS_FILTER_OPTIONS = Object.freeze([
   { value: 'pending', label: 'Pendentes' },
@@ -536,6 +537,12 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     await loadSubmissions();
   }
 
+  async function renderPublishedMomentsTab() {
+    await mountAdminPublishedMomentsPanel(tabContentSlot, {
+      onMutated: refreshDashboardSummary,
+    });
+  }
+
   async function renderEditorialTab(initialSection = 'tournaments') {
     await mountAdminEditorialPanel(tabContentSlot, {
       initialSection,
@@ -549,6 +556,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
     clearNode(tabsBar);
     const defs = [
       { id: 'queue', label: 'Fila de Curadoria' },
+      { id: 'moments', label: 'Vídeos publicados' },
       { id: 'editorial', label: 'Gestão Editorial' },
     ];
     for (const def of defs) {
@@ -565,6 +573,7 @@ export async function renderAdminDashboardPage({ container, navigate }) {
             activeTab = def.id;
             renderTabs();
             if (activeTab === 'queue') renderQueueTab();
+            else if (activeTab === 'moments') renderPublishedMomentsTab();
             else renderEditorialTab();
           },
         }),

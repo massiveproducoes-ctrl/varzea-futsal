@@ -217,3 +217,102 @@
   object-fit: contain;
   background-color: var(--color-bg);
 }
+
+/* Admin Published Moments & Preview Controls (Flat Dark Mode — Zero shadows/gradients) */
+.admin-moment-row {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.admin-moment-row__main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.admin-moment-thumb {
+  width: 58px;
+  height: 102px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-moment-thumb__media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-moment-thumb__empty {
+  font-size: 0.65rem;
+  color: var(--color-text-subtle);
+  text-align: center;
+  padding: var(--space-1);
+}
+
+.admin-moment-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.admin-moment-info__title {
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.admin-moment-info__link {
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+
+.admin-moment-info__link:hover {
+  color: var(--color-text);
+}
+
+.admin-moment-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-moment-controls__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.admin-moment-start-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.admin-moment-start-input {
+  width: 88px;
+  min-height: 32px;
+  padding: 0.25rem 0.5rem;
+  font-size: var(--text-xs);
+}
+
+.admin-moment-feedback {
+  min-height: 0;
+}
